@@ -2,13 +2,12 @@
  * usable offline.
  *
  * Strategy, chosen for a site whose data refreshes once a day:
- *   - Pages -> STALE WHILE REVALIDATE. The cached copy is served immediately,
- *     so a return visit paints without waiting for ~230KB over the network,
- *     and a fresh copy is fetched in the background for next time. Because
- *     "next time" is not good enough when today's listings have changed, the
- *     worker tells any open page when the copy it is showing has gone stale and
- *     the page offers a refresh. Without that nudge someone could sit looking
- *     at yesterday's events with no way to know.
+ *   - Pages -> NETWORK FIRST, WITH A LIMIT. The page is fetched fresh, so
+ *     opening the site always shows today's listings. If nothing has come back
+ *     after PAGE_WAIT (a bad connection) the saved copy is shown instead and the
+ *     fetch carries on; if it then proves newer, the page is told and updates
+ *     itself quietly. It used to be the other way round, saved copy first, and
+ *     that needed a "Refresh" button people had to press.
  *   - Static assets (icons, manifest) -> CACHE FIRST. They never change within
  *     a release, so serve them instantly.
  *   - Everything else, i.e. the JSON feeds -> NETWORK FIRST. events.json is a
@@ -16,7 +15,7 @@
  *
  * Bump CACHE when the shell changes so old caches are cleaned out on activate.
  */
-const CACHE = "nice-events-v3";
+const CACHE = "nice-events-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest",
                "./icon-192.png", "./icon-512.png"];
 
@@ -37,9 +36,7 @@ self.addEventListener("activate", (e) => {
 /* Has the server's copy actually changed since the one we cached?
  *
  * ETag first, Last-Modified second — GitHub Pages sends both. Never guess "yes"
- * when neither header is present: this decides whether to interrupt a reader
- * with a refresh prompt, and a prompt that appears on every page view is worse
- * than no prompt at all. */
+ * when neither header is present: this decides whether the page reloads itself. */
 function hasChanged(cached, fresh) {
   const a = cached.headers, b = fresh.headers;
   const ea = a.get("etag"), eb = b.get("etag");
@@ -60,8 +57,11 @@ function hasChanged(cached, fresh) {
  *
  * In memory, so it does not survive the worker being shut down. That is the
  * right trade: the page asks seconds after the fetch, and the worst case is a
- * missed prompt, not a wrong one. */
+ * missed update, not a wrong one. */
 const stale = new Set();
+
+/* URLs whose last visit got the saved copy because the network was late. */
+const served = new Map();
 
 function tellPages(url) {
   stale.add(url);
@@ -74,21 +74,27 @@ self.addEventListener("message", (e) => {
   const d = e.data;
   if (!d || d.type !== "is-stale" || !e.source) return;
   if (stale.has(d.url)) {
-    stale.delete(d.url);                       // ask once; the prompt is now the page's job
+    stale.delete(d.url);                       // ask once; the rest is the page's job
     e.source.postMessage({ type: "content-updated", url: d.url });
   }
 });
 
-function staleWhileRevalidate(req) {
+const PAGE_WAIT = 2500;        // ms
+
+function freshPage(req) {
   return caches.open(CACHE).then((cache) =>
     cache.match(req).then((cached) => {
-      const fetching = fetch(req)
+      served.set(req.url, false);
+      stale.delete(req.url);                   // a new visit: any earlier note is spent
+      // no-cache: ask the server, not the browser's own 10-minute copy.
+      const fetching = fetch(req.url, { cache: "no-cache", credentials: "same-origin" })
         .then((res) => {
           if (res && res.ok && req.method === "GET") {
             // Compare BEFORE the body is consumed by cache.put — headers are
             // readable either way, but the clone has to be taken first.
             const copy = res.clone();
-            if (cached && hasChanged(cached, res)) tellPages(req.url);
+            // Only when the saved copy was actually shown.
+            if (cached && served.get(req.url) && hasChanged(cached, res)) tellPages(req.url);
             cache.put(req, copy);
           }
           return res;
@@ -96,9 +102,12 @@ function staleWhileRevalidate(req) {
         // Offline: whatever we already have is the answer. If we have nothing,
         // fall back to the shell so the app still opens.
         .catch(() => cached || cache.match("./index.html"));
-      // The whole point: hand back the cached copy at once when there is one,
-      // and let the network catch up in the background.
-      return cached || fetching;
+      if (!cached) return fetching;
+      let late = false;
+      return Promise.race([
+        fetching,
+        new Promise((ok) => setTimeout(() => { late = true; ok(cached); }, PAGE_WAIT)),
+      ]).then((res) => { served.set(req.url, late); return res; });
     })
   );
 }
@@ -135,7 +144,7 @@ self.addEventListener("fetch", (e) => {
   // landing page. request.destination is "document" for all of them.
   const isPage = req.mode === "navigate" || req.destination === "document";
   const isAsset = /\.(png|ico|webmanifest|svg)$/.test(url.pathname);
-  e.respondWith(isPage ? staleWhileRevalidate(req)
+  e.respondWith(isPage ? freshPage(req)
                        : isAsset ? cacheFirst(req)
                                  : networkFirst(req));
 });

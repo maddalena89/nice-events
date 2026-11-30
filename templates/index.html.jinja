@@ -385,26 +385,12 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 @media(max-width:860px){.addbtn{top:12px;right:12px;width:46px;height:46px}}
 .err{color:#b00020;font-size:0.7812rem;margin-top:8px}
 .ok{color:#0a7a3f;font-size:0.7812rem;margin-top:8px}
-/* "New listings" nudge, shown only when the service worker reports that the
-   cached page it served has since changed on the server. Fixed to the bottom so
-   it never displaces the listings, and clear of the iOS home indicator. */
-#freshbar{position:fixed;left:50%;transform:translateX(-50%);z-index:60;
-  bottom:max(16px,env(safe-area-inset-bottom));
-  display:flex;align-items:center;gap:12px;
-  background:var(--ink);color:var(--paper);padding:10px 12px 10px 16px;
-  font-size:0.8125rem;box-shadow:0 6px 24px rgba(0,0,0,.22);max-width:calc(100vw - 32px)}
-#freshbar button{border:0;background:var(--accent);color:#fff;font-size:0.6562rem;
-  letter-spacing:.1em;text-transform:uppercase;font-weight:600;padding:8px 12px;min-height:36px}
-#freshbar button:hover{background:#fff;color:var(--ink)}
-#freshbar #freshno{background:transparent;color:var(--paper);padding:8px 4px;font-size:0.8125rem;letter-spacing:0}
-#freshbar #freshno:hover{background:transparent;color:var(--accent-text)}
 /* NOTE the space after the opening brace, and keep it there. A brace followed
    immediately by a hash is how Jinja opens a comment, so a CSS rule that puts
    an id selector straight after the brace silently swallows the whole rest of
    this template and the page renders blank. Jinja scans the raw text: being
    inside a CSS comment does not save you, so do not write the two characters
    together even in prose. */
-@media(max-width:600px),(pointer:coarse) and (max-width:900px){ #freshbar{left:16px;right:16px;transform:none;max-width:none} }
 
 .foot{margin-top:70px;border-top:1px solid var(--ink);padding-top:16px;font-size:0.7188rem;color:var(--muted)}
 .foot a{color:var(--muted)}
@@ -3537,61 +3523,51 @@ $("sform").addEventListener("submit", ev => {
 });
 {% endif %}
 
-// ---- PWA: register the service worker, and AUTO-UPDATE ----
-// The hard-won lesson: an installed app happily serves a months-old cached copy
-// and nobody knows to clear it. So we actively pull updates. On every load we
-// ask the browser to re-check sw.js; when a new worker takes control we reload
-// once (guarded against loops). The worker itself calls skipWaiting, so a new
-// version activates immediately instead of waiting for every tab to close.
-if ("serviceWorker" in navigator) {
-  let reloading = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (reloading) return;
-    reloading = true;
-    location.reload();
-  });
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("sw.js").then(reg => {
-      reg.update();                                  // check for a newer worker now
-      setInterval(() => reg.update(), 60 * 60 * 1000);  // and hourly while open
-    }).catch(() => {});
-  });
-
-  // The worker now serves the cached page first, so a return visit paints at
-  // once — which means what you are reading may be yesterday's listings. When
-  // the worker finds the copy it handed over is out of date, we say so and
-  // offer a refresh, rather than reloading underneath someone mid-scroll.
-  //
-  // Asked repeatedly rather than waited for, because the timing is a genuine
-  // race and either side can win it. The worker revalidates in the background:
-  // if that finishes before this script has parsed, its push lands in an empty
-  // room; if it finishes after we ask, our question arrives too early. Neither
-  // is predictable — it depends on how fast the network answers versus how long
-  // ~880KB of HTML takes to parse. So ask a few times across the first few
-  // seconds and stop at the first yes. The worker only ever answers yes once.
-  const askIfStale = () => {
-    const sw = navigator.serviceWorker.controller;
-    if (sw) sw.postMessage({ type: "is-stale", url: location.href });
+// ---- PWA: register the service worker, and update by itself ----
+// Nobody should have to press "Refresh" to see today's events. The worker fetches
+// the page fresh on every visit and only falls back on its saved copy when the
+// connection is slow or gone (sw.js). What is left is the moment that fallback
+// turns out to be old, or a tab that has been open since yesterday: then the page
+// reloads itself, but never under someone who is using it. Either they have not
+// touched it yet, or they have put it away and will find it fresh on return.
+{
+  let touched = false, wanted = false;
+  ["pointerdown", "touchstart", "wheel", "keydown"].forEach(t =>
+    addEventListener(t, () => { touched = true; }, {passive: true, capture: true}));
+  // Half-written event form, or an open panel: leave it alone.
+  const busy = () => !!document.querySelector("dialog[open]") ||
+    [...document.querySelectorAll("#sform input, #sform textarea")].some(el => el.type !== "hidden" && el.value && el.value !== el.defaultValue);
+  const reload = () => {
+    // At most once a minute, so nothing can ever make it loop.
+    try {
+      if(Date.now() - (+sessionStorage.getItem("auto-reload") || 0) < 60000) return;
+      sessionStorage.setItem("auto-reload", Date.now());
+    } catch(_) { return; }
+    wanted = false; location.reload();
   };
-  let asks = 0;
-  const asking = setInterval(() => {
-    askIfStale();
-    if (++asks >= 6 || document.getElementById("freshbar")) clearInterval(asking);
-  }, 500);
-  askIfStale();
-
-  navigator.serviceWorker.addEventListener("message", (e) => {
-    if (!e.data || e.data.type !== "content-updated") return;
-    if (document.getElementById("freshbar")) return;      // only ever one
-    const bar = document.createElement("div");
-    bar.id = "freshbar";
-    bar.innerHTML = '<span>New listings since you last looked.</span>' +
-                    '<button type="button" id="freshgo">Refresh</button>' +
-                    '<button type="button" id="freshno" aria-label="Dismiss">\u2715</button>';
-    document.body.appendChild(bar);
-    document.getElementById("freshgo").onclick = () => location.reload();
-    document.getElementById("freshno").onclick = () => bar.remove();
+  const update = () => { wanted = true; if(!touched && scrollY < 40 && !busy()) reload(); };
+  document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "hidden"){ if(wanted && !busy()) reload(); return; }
+    // Back to a tab from an earlier day: its "Today" is wrong.
+    if(iso(new Date()) !== TODAY && navigator.onLine && !busy()) reload();
   });
+  if("serviceWorker" in navigator){
+    const had = !!navigator.serviceWorker.controller;      // false on a first ever visit
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if(had) update(); });
+    addEventListener("load", () => {
+      navigator.serviceWorker.register("sw.js").then(reg => {
+        reg.update();
+        setInterval(() => reg.update(), 60 * 60 * 1000);
+      }).catch(() => {});
+    });
+    // Asked as well as told: the worker's message can arrive before this listens.
+    navigator.serviceWorker.addEventListener("message", e => {
+      if(e.data && e.data.type === "content-updated") update();
+    });
+    let asks = 0;
+    const ask = () => { const sw = navigator.serviceWorker.controller; if(sw) sw.postMessage({type: "is-stale", url: location.href}); };
+    const asking = setInterval(() => { ask(); if(++asks >= 12 || wanted) clearInterval(asking); }, 500);
+  }
 }
 </script>
 {#- ---------------------------------------------------------------------------
