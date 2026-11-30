@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS places (
     seen_on   TEXT NOT NULL           -- when it was last looked up
 );
 
+-- What an event's own page said about its start times (niceevents/details.py).
+-- Read once per page and kept here so a night only reads the new ones.
+CREATE TABLE IF NOT EXISTS event_details (
+    url     TEXT PRIMARY KEY,
+    times   TEXT NOT NULL,            -- {"2026-12-08": ["20:30"]}; {} = none given
+    venue   TEXT,
+    seen_on TEXT NOT NULL
+);
+
 -- Which town pages have ever been published. A commune's page used to appear
 -- the day it reached five events and VANISH the day it dropped below — so
 -- /in/menton/ and /in/eze/ became 404s, after Google had indexed them and

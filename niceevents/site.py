@@ -30,7 +30,7 @@ from . import db
 from .cancellations import mark_cancelled
 from .suppress import drop_suppressed
 from .noise import drop_noise
-from . import geocode
+from . import details, geocode
 from . import landing
 from .models import (DISPLAY_CATEGORIES, _title_key, classify, extra_categories, slugify,
                      weekly_weekdays)
@@ -308,7 +308,9 @@ _DUP_GENERIC = set((
 #: famille", same library, same hour, are one event described two ways.
 _VARIANT_WORDS = set((
     "nocturne nuit guidee guidees libre enfant enfants adulte adultes junior "
-    "session seance partie"
+    "session seance partie "
+    # One hall, one week, two camps: a swimming camp is not the climbing camp.
+    "climbing swimming escalade natation"
 ).split())
 
 #: Venue words that are addresses or kinds of building, so "Musée national Marc
@@ -1428,6 +1430,9 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # Remove phantom / dead listings first, before anything else looks at them.
     rows = _drop_moved(list(rows))
     dicts = mark_cancelled(drop_suppressed([_row_to_dict(r) for r in rows]))
+    # Times that only the event's own page carries. Before any de-duplication,
+    # which compares times.
+    details.apply(dicts, details.load(conn))
     dicts = [d for d in dicts if not _is_self_guided_only(d)]
     dicts = drop_noise(dicts)            # jobs, fitness classes, trading webinars: noise.py
     # Cancelled events stay as their own struck-through row, and must NOT be folded

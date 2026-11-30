@@ -108,15 +108,21 @@ h1 .reel .it i{font-style:normal;white-space:nowrap}
 .stats{display:flex;gap:38px;align-self:end;justify-content:flex-end}
 .stat b{display:block;font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1}
 .stat span{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.marquee{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);overflow:hidden;white-space:nowrap;padding:11px 0;margin-bottom:34px;background:var(--ink);color:var(--paper)}
-.marquee-inner{display:inline-block;animation:slide 38s linear infinite}
-.marquee span{font-size:0.7812rem;letter-spacing:.2em;text-transform:uppercase;padding:0 16px}
-.marquee span::after{content:"◆";margin-left:32px;color:var(--accent-text)}
-/* Each word is a shortcut into search; it looks exactly as it did as plain text. */
-.marquee a{color:inherit;text-decoration:none}
-.marquee a:hover{color:var(--accent-text)}
-@keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
-@media(prefers-reduced-motion:reduce){.marquee-inner{animation:none}}
+.marquee{border-top:1px solid var(--ink);border-bottom:1px solid var(--ink);white-space:nowrap;margin-bottom:34px;
+  background:var(--ink);color:var(--paper);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.marquee::-webkit-scrollbar{display:none}
+/* The band moves by scrolling itself (see the script), not by a CSS animation:
+   a real scroll strip is the only kind a thumb can swipe. */
+.marquee-inner{display:inline-flex;align-items:center}
+.marquee span{display:inline-flex;align-items:center}
+.marquee span::after{content:"◆";font-size:0.7812rem;color:var(--accent-text)}
+/* Each word is a shortcut into a filter. The chosen one is filled in. */
+.marquee button{border:0;background:transparent;color:inherit;min-height:44px;margin:0 6px;padding:0 14px;
+  font-size:0.7812rem;font-weight:400;letter-spacing:.2em;text-transform:uppercase;white-space:nowrap}
+.marquee button:hover{background:transparent;color:var(--accent-text)}
+.marquee button.on,.marquee button.on:hover{background:var(--accent);color:#fff}
+.marquee button:focus-visible{outline:2px solid var(--accent-text);outline-offset:-4px}
 /* stretch, not center: every control in the bar draws a box, so they must share
    one height. Centering let each box size to its own text and the result was a
    ragged row — the checkboxes sat visibly shorter than the selects beside them.
@@ -452,9 +458,9 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .stat b{font-size:30px}
  .stat span{font-size:9px;letter-spacing:.1em}
 
- .marquee{padding:9px 0;margin-bottom:22px}
- .marquee span{font-size:0.6562rem;letter-spacing:.16em;padding:0 12px}
- .marquee span::after{margin-left:22px}
+ .marquee{margin-bottom:22px}
+ .marquee button{font-size:0.6875rem;letter-spacing:.16em;margin:0 3px;padding:0 11px}
+ .marquee span::after{font-size:0.6562rem}
 
  /* Filters in three tidy rows: search (full), town+date (half each), then
     "Online too" + Reset sharing the last row. Cramming all five controls into
@@ -463,7 +469,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  input[type=search]{flex:1 0 100%;min-width:0}
  #town-wrap,#when{flex:1 1 calc(50% - 4px);width:auto;min-width:0}
  /* The calendar box sits right under the date buttons, and Town / Filters /
-    Running now stay together below it. iOS gives a date field a wide minimum
+    the views stay together below it. iOS gives a date field a wide minimum
     size of its own, which pushed it past the right edge; appearance:none and
     an explicit width take that away. */
  #day{flex:1 0 100%;min-width:0;width:100%;max-width:100%;-webkit-appearance:none;appearance:none;
@@ -472,7 +478,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     dd/mm/yyyy box sat in the bar at all times (seen on 2 Oct 2026). */
  #day[hidden]{display:none}
  #day::-webkit-date-and-time-value{text-align:left}
- #q{order:1} .whenrow{order:2} #day{order:3} #town-wrap{order:4} #fbtn{order:5} #onnow{order:6}
+ #q{order:1} .whenrow{order:2} #day{order:3} #town-wrap{order:4} #fbtn{order:5}
  /* 16px on the trigger for the same reason as the inputs: anything smaller and
     iOS Safari zooms the page and never zooms back. */
  #town-btn{font-size:max(16px,1rem);padding:11px 34px 11px 12px;min-height:44px}
@@ -555,6 +561,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
    "Filters" button, dates are one row of buttons, and each day's heading stays
    pinned while its events scroll under it. Nothing here applies above 600px. */
 #slimbar,.whenrow,#fbtn,#onnow,#fsheet:not([open]){display:none}
+.viewswitch i{display:none}
 @media(max-width:600px),(pointer:coarse) and (max-width:900px){
  .hero{position:relative}
  .hero::before{content:"Alpes-Maritimes · 06";display:block;font-size:0.6562rem;font-weight:700;
@@ -564,7 +571,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .hero{padding-bottom:14px}
  /* The "+" square scrolls away with the masthead; the slim bar takes over. */
  .addbtn{position:absolute;top:max(12px,env(safe-area-inset-top));right:16px;width:48px;height:48px}
- .marquee{margin-bottom:12px}
+ .marquee{margin:0 -16px 12px}
 
  #slimbar{display:flex;align-items:center;justify-content:space-between;gap:12px;
    position:fixed;left:0;right:0;top:0;z-index:55;background:var(--paper);
@@ -610,7 +617,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  /* Town, Filters and On now share one row; the rest moved into the panel. */
  #town-wrap{flex:1 1 0;min-width:0}
  /* The town takes what is left; the two buttons size to their words, so
-    "Running now 59" never wraps on a 360px phone. */
+    the row never wraps on a 360px phone. */
  .barbtn{flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:5px;
    min-height:44px;padding:0 8px;font-size:0.7188rem;letter-spacing:.02em;white-space:nowrap}
  #town-wrap{min-width:92px}
@@ -618,19 +625,30 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .barbtn i{font-style:normal;font-weight:700;color:var(--accent-text)}
  .barbtn:hover i,.barbtn[aria-expanded="true"] i{color:inherit}
  .barbtn[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
- #fbtn,#onnow:not([hidden]){display:flex}
- #bar > .chk,#reset{display:none}
+ #fbtn{display:flex}
+ #bar > .chk,#reset,#tod{display:none}
  .cats{display:none}
 
  /* The count line under the filters is noise on a phone; it only appears while
     a search is typed, when it says the search looks in every town and date. */
  .tally{display:none}
  .bar.searching ~ .tally{display:block}
- #mapbox{height:60vh;margin-left:-16px;margin-right:-16px;border-left:0;border-right:0}
- .viewrow{align-items:center}
- /* Running now opens from its button in the filter row, not from its own block. */
- #exhibs:not(.open){display:none}
+ #onnow{display:flex}
+ #onnow:disabled{opacity:.45;cursor:default}
+ #exhibs{display:none}
+ body.view-runs #exhibs{display:block}
+ body.view-runs #list{display:none}
  #exhibs .exhib-toggle{display:none}
+ #fsheet .cats{display:flex;margin:0}
+ #fsheet button.cat{background:transparent;color:var(--ink);letter-spacing:.1em;min-height:40px}
+ #fsheet button.cat.on{background:var(--ink);color:var(--paper)}
+ #fsheet .cat{min-height:40px}
+ #fbtn{flex:1 1 0;min-height:44px}
+ .slim-acts{display:flex;gap:8px}
+ .slim-f{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 12px;font-size:11.5px;font-weight:700}
+ .slim-f i{font-style:normal;color:var(--accent-text)}
+ .slim-mark{white-space:nowrap}
+ @media(max-width:600px){ .slim-w{display:none} .slim-mark{font-size:18px} }
 
  /* The panel rises from the bottom rather than covering the whole screen. */
  #fsheet[open]{inset:auto 0 0 0;top:auto;height:auto;max-height:88dvh;
@@ -727,7 +745,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
    The list keeps the phone layout in the left half; the event you tap opens in
    the right half and stays there while you keep browsing, instead of a full-
    screen page that hides the list. */
-#evpane[hidden]{display:none}
+#evpane[hidden],.feed[hidden]{display:none !important}
 @media (pointer:coarse) and (min-width:640px) and (max-width:900px){
  h1{font-size:clamp(58px,10vw,92px)}
  .feed{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);align-items:start}
@@ -746,6 +764,29 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 /* ---------------- the map ----------------
    A second way to read the same events: dots instead of rows, narrowed to an
    hour of the day. The tiles are plain grey so the blue dots carry the page. */
+/* ---------------- venues ---------------- */
+.vn-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 0 0}
+.vn-top p{font-size:.8125rem;color:var(--muted);max-width:60ch}
+.vn-sort{display:flex;gap:14px}
+.vn-sort button{border:0;padding:0;min-height:44px;background:none;color:var(--muted);font-size:.6875rem}
+.vn-sort button.on{color:var(--ink);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
+.vn-sort button:hover{background:none;color:var(--accent-text)}
+.vn-grid{columns:2;column-gap:40px;border-top:2px solid var(--ink)}
+.vn{break-inside:avoid;border-bottom:1px solid var(--rule)}
+.vn-let{break-after:avoid;font-size:1.375rem;font-weight:800;letter-spacing:-.02em;padding:20px 0 6px;border-bottom:2px solid var(--ink)}
+.vn-grid > .vn-let:first-child{padding-top:12px}
+.vn-h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;width:100%;text-align:left;border:0;background:none;
+  padding:12px 0;min-height:44px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--ink)}
+.vn-h:hover{background:var(--hover);color:var(--ink)}
+.vn-h b{font-size:1.0312rem;font-weight:700;line-height:1.25;letter-spacing:-.01em}
+.vn-h i{font-style:normal;font-size:.8125rem;font-weight:700;color:var(--accent-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.vn-h span{grid-column:1/-1;font-size:.8125rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vn-in{padding:0 0 14px 14px;border-left:3px solid var(--accent);margin-bottom:12px}
+.vn-in .ml-ev{grid-template-columns:5.6rem minmax(0,1fr)}
+.vn-in .ml-ev .t{font-size:.8125rem}
+.vn-map{display:inline-block;font-size:.8125rem;font-weight:600;padding:10px 0;color:var(--accent-text)}
+@media(max-width:860px){ .vn-grid{columns:1} }
+.emptyreset{margin-top:14px}
 .viewrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .viewswitch{display:flex;border:1px solid var(--ink);flex:none}
 .viewswitch button{min-height:34px;padding:0 14px;border:0;background:transparent;color:var(--ink);
@@ -753,37 +794,73 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 .viewswitch button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
 .viewswitch button:hover{background:var(--hover)}
 .viewswitch button[aria-pressed="true"]:hover{background:var(--ink)}
-/* Above the paper grain (z-index 90 in dark mode): speckles over a map read as
-   dirt, and could be mistaken for dots. */
-#mapwrap{margin-bottom:22px;position:relative;z-index:95}
-#mapbox{height:min(62vh,560px);border:1px solid var(--ink);background:var(--hover)}
-/* MapLibre paints its own white boxes; make them this page's. */
-.maplibregl-map{font:inherit}
-.maplibregl-popup-content{background:var(--paper);color:var(--ink);border-radius:0;
-  padding:12px 14px;box-shadow:0 10px 26px rgba(0,0,0,.2);font-size:.875rem;line-height:1.35}
-.maplibregl-popup-tip{border-top-color:var(--paper);border-bottom-color:var(--paper)}
-.maplibregl-popup-close-button{font-size:1.125rem;color:var(--muted);padding:2px 8px}
-.maplibregl-ctrl-group{border-radius:0;background:var(--paper)}
-.maplibregl-ctrl-group button{background:var(--paper)}
-.maplibregl-ctrl-attrib{background:var(--paper);font-size:.625rem}
-.maplibregl-ctrl-attrib a{color:var(--muted)}
+/* Its own low layer: the map used to sit at z-index 95 to stay above the dark
+   mode grain, which also put it above the town menu and the slim bar. The grain
+   is switched off while the map is open instead. */
+#mapwrap{margin-bottom:22px;position:relative;z-index:1;isolation:isolate}
+body.view-map::after{display:none}
+/* The map and its list, side by side: what you see on the left is what you read
+   on the right, and moving the map changes the list. */
+#mapframe{display:grid;grid-template-columns:minmax(0,1fr) 380px;height:min(72vh,640px);border:1px solid var(--ink)}
+.mapcell{position:relative;min-width:0;min-height:0}
+#mapbox{height:100%;background:var(--hover);overflow:hidden;position:relative}
+@media(max-width:860px){ #mapframe{grid-template-columns:minmax(0,1fr) 300px} }
+/* MapLibre's stylesheet arrives after this one, so each rule is anchored on
+   #mapbox to outrank it; without that the cards were white on white at night. */
+#mapbox.maplibregl-map{font:inherit;position:relative}
+#mapbox .maplibregl-ctrl-group{border-radius:0;background:var(--paper);border:1px solid var(--ink);box-shadow:none}
+#mapbox .maplibregl-ctrl-group button{background:var(--paper);width:44px;height:44px;min-height:0;padding:0;border-color:var(--ink)}
+#mapbox .maplibregl-ctrl-attrib{background:var(--paper);font-size:.625rem;color:var(--muted)}
+#mapbox .maplibregl-ctrl-attrib a{color:var(--muted)}
+@media (prefers-color-scheme:dark){ #mapbox .maplibregl-ctrl-icon,#mapbox .maplibregl-ctrl-attrib-button{filter:invert(1)} }
+#map-me{position:absolute;left:10px;top:10px;z-index:2;display:flex;align-items:center;gap:6px;min-height:44px;
+  padding:0 12px;background:var(--paper);color:var(--ink);font-size:.6875rem}
+#map-me:hover{background:var(--hover)}
+#maplist{display:flex;flex-direction:column;min-height:0;min-width:0;border-left:1px solid var(--ink);background:var(--paper)}
+.ml-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;padding:0 0 0 14px;border-bottom:2px solid var(--ink)}
+.ml-head b{font-size:.9375rem;font-weight:800;letter-spacing:-.01em;line-height:1.2;padding:6px 0}
+.ml-head small{display:block;font-size:.75rem;font-weight:400;letter-spacing:0;color:var(--muted)}
+.ml-head button{flex:none;min-height:44px;padding:0 14px;border:0;font-size:.6875rem;color:var(--accent-text)}
+.ml-head button:hover{background:none;color:var(--ink)}
+.ml-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:0 14px 14px}
+.ml-day{position:sticky;top:0;background:var(--paper);font-size:.8125rem;font-weight:800;padding:12px 0 5px;border-bottom:1px solid var(--ink)}
+.ml-ev{display:grid;grid-template-columns:2.9rem minmax(0,1fr);gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--rule);
+  background:none;padding:10px 0;min-height:44px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--ink)}
+.ml-ev:hover{background:var(--hover);color:var(--ink)}
+.ml-ev .t{font-size:.875rem;font-weight:700;font-variant-numeric:tabular-nums}
+.ml-ev b{display:block;font-size:.9375rem;font-weight:700;line-height:1.25}
+.ml-ev .w{display:block;font-size:.8125rem;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml-ev .pill{margin-right:4px}
+.ml-empty{padding:18px 0;font-size:.875rem;color:var(--muted)}
 /* Where you are: a ring, not a dot, so it is never mistaken for an event. */
 .me-dot{width:16px;height:16px;border-radius:50%;background:var(--paper);
   border:3px solid var(--ink);box-shadow:0 0 0 2px var(--paper)}
-.pop-t{font-size:1rem;font-weight:700;letter-spacing:-.01em;line-height:1.2;display:block;margin:2px 0 3px}
-.pop-m{color:var(--muted);font-size:.8125rem;display:block}
-.pop-m:empty{display:none}
-/* The day and time lead the card, in ink: "which evening" is the first question. */
-.pop-d{display:block;font-size:.6875rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink)}
-.pop-go{display:inline-flex;align-items:center;min-height:36px;margin-top:8px;padding:0 12px;
-  background:var(--accent);border:1px solid var(--accent);color:#fff;font-size:.6875rem;
-  font-weight:700;letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
-.mapbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
-.maphour{flex:1 1 220px;display:flex;align-items:center;gap:10px;min-width:0;
-  font-size:.8125rem;color:var(--muted)}
-.maphour b{font-variant-numeric:tabular-nums;color:var(--ink);font-size:.875rem;white-space:nowrap}
-.maphour input{flex:1;min-width:0;accent-color:var(--accent);padding:0}
 .mapnote{margin-top:8px;font-size:.75rem;color:var(--muted)}
+
+/* Last, because it overrides the wide-screen map and views above. */
+@media(max-width:600px),(pointer:coarse) and (max-width:900px){
+ .viewrow{display:block;margin-bottom:0}
+ /* Events / Running now / Map: three views of the same filters, one row. */
+ .viewswitch{width:100%}
+ .viewswitch button{flex:1 1 auto;min-height:44px;padding:0 6px;display:flex;align-items:center;justify-content:center;gap:6px;
+   letter-spacing:.02em;white-space:nowrap;font-size:.6562rem;gap:4px;border-width:0}
+ .viewswitch button + button{border-left:1px solid var(--ink)}
+ .viewswitch i{display:inline;font-style:normal;font-weight:700;color:var(--accent-text)}
+ .viewswitch button[aria-pressed="true"] i{color:inherit}
+ /* Map above, list below, together exactly one screen: a thumb on the map moves
+    the map, a thumb on the list scrolls the list, and the page stays put. */
+ #mapframe{margin:0 -16px;border-left:0;border-right:0;height:max(420px,calc(100dvh - 62px - env(safe-area-inset-top) - 62px))}
+ @media(max-width:640px){
+  #mapframe{grid-template-columns:minmax(0,1fr);grid-template-rows:46% minmax(0,1fr)}
+  #maplist{border-left:0;border-top:1px solid var(--ink)}
+ }
+ .ml-head{padding-left:16px}
+ .ml-body{padding:0 16px max(16px,env(safe-area-inset-bottom))}
+ #mapwrap{margin-bottom:0}
+ .vn-top{margin-top:10px}
+ /* Four tabs on a narrow phone: the second count is the one to give up. */
+ @media(max-width:374px){ .viewswitch button{font-size:.625rem;letter-spacing:0;padding:0 3px} #onnow-n{display:none} .slim-mark{font-size:15px} }
+}
 
 /* The Easter egg: a small blue card, whatever the screen size. */
 #egg{width:min(360px,calc(100% - 32px));max-width:none;height:fit-content;max-height:none;margin:auto;
@@ -895,15 +972,19 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
   </div>
 </div>
 
-<div class="marquee"><div class="marquee-inner" id="mq"></div></div>
+<div class="marquee" id="band" role="group" aria-label="Browse by category or town"><div class="marquee-inner" id="mq"></div></div>
 
 {# Phone only: once the big masthead has scrolled away, this slim bar slides in
    with the name and "Add event", so the list gets the room and the brand stays.
    Hidden on wider screens, where the fixed "+" square already does this job. #}
 <div id="slimbar" aria-hidden="true">
   <a href="#" class="slim-mark" tabindex="-1">What's on in <em>Nice</em></a>
+  <div class="slim-acts">
+  <button type="button" class="slim-f" id="slim-f" tabindex="-1" aria-label="Filters">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><i id="slim-n"></i></button>
   <button type="button" class="slim-add" id="slim-add" tabindex="-1">
-    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add event</button>
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add<span class="slim-w"> event</span></button>
+  </div>
 </div>
 
 <div class="bar" id="bar">
@@ -913,11 +994,11 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
   <div class="whenrow" id="whenrow">
     <div class="whenchips" id="whenchips" role="group" aria-label="When">
       <span class="whenind" id="whenind" aria-hidden="true"></span>
+      <button type="button" data-w="30">30 days</button>
       <button type="button" data-w="today">Today</button>
       <button type="button" data-w="tomorrow">Tomorrow</button>
       <button type="button" data-w="weekend">Weekend</button>
       <button type="button" data-w="7">7 days</button>
-      <button type="button" data-w="30">30 days</button>
       <button type="button" data-w="">Any date</button>
     </div>
     <button type="button" class="whencal" data-w="pick" aria-label="Pick a date">
@@ -956,8 +1037,15 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
      the exhibitions and shows that run for weeks, in the space beside them. #}
   <button type="button" id="fbtn" class="barbtn" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Filters</span><i id="fbtn-n"></i></button>
-  <button type="button" id="onnow" class="barbtn" aria-controls="exhibs" aria-expanded="false" hidden>
-    <span>Running now</span><i id="onnow-n"></i></button>
+  {# Time of day, for the list and the map alike. It replaced the map's two-hour
+     slider, which hid most events without saying so. #}
+  <select id="tod" aria-label="Time of day">
+    <option value="">Any time</option>
+    <option value="morning">Morning</option>
+    <option value="afternoon">Afternoon</option>
+    <option value="evening">Evening</option>
+    <option value="late">Late night</option>
+  </select>
   <label class="chk"><input type="checkbox" id="online"> Online too</label>
   <label class="chk"><input type="checkbox" id="freeonly"> Free only</label>
   <button id="reset" aria-label="Reset all filters" title="Reset all filters">
@@ -973,27 +1061,30 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 <div class="cats" id="cats"></div>
 <div class="viewrow">
   <div class="viewswitch" role="group" aria-label="How to look at the events">
-    <button type="button" id="view-list" aria-pressed="true">List</button>
+    <button type="button" id="view-list" aria-pressed="true"><span>Events</span><i id="list-n"></i></button>
+    {# Phone only: on a wide screen the runs have their own folding block. #}
+    <button type="button" id="onnow" aria-pressed="false"><span>Running now</span><i id="onnow-n"></i></button>
+    <button type="button" id="view-venues" aria-pressed="false">Venues</button>
     <button type="button" id="view-map" aria-pressed="false">Map</button>
   </div>
   <div class="tally" id="tally"></div>
 </div>
 
-{#- The map. Leaflet is fetched the first time someone opens it, never on a plain
-    page load: most visitors read the list and should not pay for a map library.
-    Dots come from the same filtered events as the list, narrowed to a time of
-    day by the slider underneath. #}
+{#- The map. Its library is fetched the first time someone opens it, never on a
+    plain page load: most visitors read the list and should not pay for it.
+    Dots come from the same filtered events as the list. #}
 <div id="mapwrap" hidden>
-  <div id="mapbox" role="application" aria-label="Map of events"></div>
-  <div class="mapbar">
-    <button type="button" id="map-me" class="barbtn">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Near me</button>
-    <label class="maphour" for="map-hour"><b id="map-hour-l">18:00 – 20:00</b>
-      <input type="range" id="map-hour" min="6" max="25" step="1" value="18"
-             aria-label="Time of day"></label>
+  <div id="mapframe">
+    <div class="mapcell"><div id="mapbox" role="application" aria-label="Map of events"></div>
+    <button type="button" id="map-me">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Near me</button></div>
+    <div id="maplist" role="region" aria-label="Events on the map"></div>
   </div>
   <div class="mapnote" id="map-note"></div>
 </div>
+{#- Every venue with something coming up. Built in JS from the events themselves
+    the first time it is opened, so there is no second list to keep. #}
+<div id="venues" hidden></div>
 {#- On a large touch screen (a foldable opened up, a small tablet) the list and
     the selected event sit side by side; everywhere else .feed is just a box. #}
 <div class="feed"><div class="feedcol">
@@ -1072,6 +1163,12 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     <button type="button" class="linklike fs-reset" id="fsheet-reset">Reset</button>
   </div>
   <div class="fs-body" id="fs-body">
+    <div class="fs-label">When</div>
+    <div class="cats" id="fs-when"></div>
+    <div class="fs-label">Time of day</div>
+    <div class="cats" id="fs-tod"></div>
+    <div class="fs-label">Where</div>
+    <div class="cats" id="fs-where"></div>
     <div class="fs-label">What</div>
     <div id="fs-cats"></div>
     <div class="fs-label">Options</div>
@@ -1210,7 +1307,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 </dialog>
 
 {%- if town_links or cat_links or when_links %}
-<nav class="browse" aria-label="Browse by when, town or category">
+<nav class="browse" aria-label="Browse by when, town, venue or category">
   {%- if when_links %}
   {#- These five are the pages that answer the actual searches ("que faire à
       Nice ce week-end"), so they come first and link from here: a page nothing
@@ -1228,6 +1325,11 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     <li><a href="{{ l.path }}">{{ l.name }} <i>{{ l.count }}</i></a></li>
     {%- endfor %}
   </ul>
+  {#- Filled by the script from the venues view, so the two never disagree. #}
+  <div id="browse-venues" hidden>
+  <h2>Browse by venue</h2>
+  <ul></ul>
+  </div>
   <h2>Browse by what's on</h2>
   <ul>
     {%- for l in cat_links %}
@@ -1304,17 +1406,20 @@ const SLUG_MAP = new Map(EVENTS.filter(e => e.slug).map(e => [e.slug, e]));
 const HL_HIT = FP_MAP.get(HL_PARAM) || SLUG_MAP.get(HL_PARAM);
 const HL_FP = HL_HIT ? HL_HIT.fingerprint : HL_PARAM;
 
+// The band. One word per category plus a few towns; tapping one applies that
+// filter (it used to type the word into search, so "Milongas" missed a salsa
+// night). Words stay broad on purpose: tango, salsa and swing are all "Dance".
+// Written three times over so it can be swiped a long way in either direction.
 $("mq").innerHTML = (() => {
-  const b = ["Vide-greniers","Milongas","Jazz","Brocantes","Exhibitions","Club nights",
-             "Design meetups","AI & tech","Village fêtes","Pop-ups","Vernissages","Expat socials",
-             "Beaulieu-sur-Mer","Villefranche","Èze","Cagnes","Antibes","Cours Saleya"];
-  // Each word is a shortcut: tapping it searches for it. The search term is the
-  // form that actually matches listings ("milonga", not "Milongas").
-  const Q = {"Vide-greniers":"vide-grenier","Milongas":"milonga","Brocantes":"brocante",
-             "Club nights":"club","Design meetups":"design","AI & tech":"tech",
-             "Village fêtes":"fete","Pop-ups":"pop-up","Vernissages":"vernissage",
-             "Expat socials":"expat","Cours Saleya":"saleya"};
-  const r = b.map(x=>`<span><a href="#bar" data-q="${Q[x]||x}">${x}</a></span>`).join(""); return r+r;
+  const words = [["danse","Dance"],["concert","Concerts"],["marche","Brocantes & fêtes"],["expo","Exhibitions"],
+    ["autre","Clubs & nights out"],["scene","Stage & theatre"],["social","Expat socials"],["business","Tech & AI"],
+    ["visite","Guided visits"],["atelier","Talks & workshops"],["sport","Sport"]].map(([k,w])=>["k",k,w])
+    .concat([["Beaulieu-sur-Mer","Beaulieu-sur-Mer"],["Villefranche-sur-Mer","Villefranche"],["Èze","Èze"],
+      ["Cagnes-sur-Mer","Cagnes"],["Antibes","Antibes"]].map(([k,w])=>["t",k,w]))
+    // Never a word that leads nowhere.
+    .filter(([ty,k])=>EVENTS.some(e=>ty==="k"?tagsOf(e).includes(k):(!e.online&&e.town===k)));
+  const run = words.map(([ty,k,w])=>`<span><button type="button" data-${ty}="${k}">${w.replace("&","&amp;")}</button></span>`).join("");
+  return run+run+run;
 })();
 
 // "All the events" — the default view, black and active the moment the page
@@ -1578,12 +1683,14 @@ function exhibRow(e, i, soonCut, newCut){
 // The standing "Running now" block: one card per run, soonest to close first,
 // with an "Ends soon" nudge when there's under ~10 days left and a "New" tag for
 // ones that opened this week. Always opens collapsed; see the note above.
+// var, not let: render() runs before the views are wired up further down.
+var view = "list", openRuns = () => {};
 function renderExhibs(items){
   const box=$("exhibs"); box.innerHTML="";
   const onnow=$("onnow");
-  onnow.hidden = !items.length;
-  $("onnow-n").textContent = items.length || "";
-  if(!items.length){ box.classList.remove("open"); onnow.setAttribute("aria-expanded","false"); return; }
+  onnow.disabled = !items.length;                // dimmed, not removed: the tabs must not jump
+  $("onnow-n").textContent = items.length;
+  if(!items.length){ box.classList.remove("open"); if(view==="runs") showView("list"); return; }
   const soonCut=addDays(TODAY,10), newCut=addDays(TODAY,-7);
   items=items.slice().sort((a,b)=>(a.end||a.start).localeCompare(b.end||b.start)||
     a.town.localeCompare(b.town,"fr")||a.title.localeCompare(b.title));
@@ -1608,7 +1715,6 @@ function renderExhibs(items){
   const paint = open => {
     more.hidden = !open;
     box.classList.toggle("open", open);
-    onnow.setAttribute("aria-expanded", open ? "true" : "false");
     btn.setAttribute("aria-expanded", open ? "true" : "false");
     // The visible label is deliberately short — the count is already in the
     // header beside it, and a long label wraps badly on a phone. Screen readers
@@ -1617,15 +1723,11 @@ function renderExhibs(items){
                                         : `Show all ${items.length} running now`);
     btn.innerHTML = `<span>${open ? "Show fewer" : "Show all"}</span>${CHEV_SVG}`;
   };
-  paint(false);
+  paint(view==="runs");                          // its own view on a phone
   btn.addEventListener("click", ()=>{
     paint(btn.getAttribute("aria-expanded") !== "true");
   });
-  onnow.onclick = ()=>{
-    const open = btn.getAttribute("aria-expanded") !== "true";
-    paint(open);
-    if(open) box.scrollIntoView({behavior:"smooth", block:"start"});
-  };
+  openRuns = () => paint(true);
   h.appendChild(btn);                           // in the header, not below the list
 }
 
@@ -1634,6 +1736,17 @@ const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
 // What a search looks through, folded once per event rather than on every key.
 const hay = e => e._hay || (e._hay = fold(
   `${e.title} ${e.town} ${e.venue||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")}`));
+
+// Time of day. An event with no time given cannot be promised for the evening,
+// so it drops out once a time is chosen; a run with no set time (an exhibition)
+// stays. After midnight belongs to the night before.
+const TOD = {morning:[6,12], afternoon:[12,18], evening:[18,22], late:[22,30]};
+function inTod(e, tod){
+  if(!tod) return true;
+  if(!e.time) return isStanding(e);
+  let h = +e.time.slice(0,2); if(h < 6) h += 24;
+  return h >= TOD[tod][0] && h < TOD[tod][1];
+}
 
 function render(){
   const q=fold($("q").value.trim()), when=$("when").value;
@@ -1647,6 +1760,7 @@ function render(){
   // a Zoom call that surfaced under "near Nice" is noise until someone opts in.
   const showOnline=$("online").checked;
   const freeOnly=$("freeonly").checked;
+  const tod=$("tod").value;
   let from=TODAY,to="2099-12-31";
   // "today" is matched BEFORE the numeric branch on purpose: +"today" is NaN, so
   // falling through would build an Invalid Date, and every comparison against an
@@ -1666,7 +1780,7 @@ function render(){
 
   const base=EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
     (showOnline||!e.online)&&
-    (!freeOnly||e.free)&&
+    (!freeOnly||e.free)&&inTod(e,tod)&&
     (!q||hay(e).includes(q)));
   [...$("cats").children].forEach(el=>{
     const c=el.querySelector("i"); if(!c) return;        // skip the "All" chip
@@ -1709,6 +1823,7 @@ function render(){
   // promises events the page then refuses to show.
   $("s-week").textContent=EVENTS.filter(e=>(showOnline||!e.online)&&
     (!freeOnly||e.free)&&overlaps(e,TODAY,iso(w))).length;
+  $("list-n").textContent = feed.length;
   $("tally").textContent=`${feed.length} listing${feed.length===1?"":"s"}`+
     (q?" · searching all towns and dates":
       (when==="pick"?` on ${fmtDay(from)}`:when?" in range":"")+
@@ -1727,10 +1842,12 @@ function render(){
     : when === "30" ? "in the next 30 days" : when === "pick" ? `on ${fmtDay(from)}`
     : "on any date";
   if(mapOn) drawDots();
+  if(view === "venues") renderVenues();
   syncPhoneBar(when, feed.length);
 
   const list=$("list"); list.innerHTML="";
-  if(!pairs.length){list.innerHTML='<div class="empty">Nothing matches those filters.</div>';return;}
+  if(!pairs.length){list.innerHTML='<div class="empty">Nothing matches those filters.<br><button type="button" class="emptyreset" id="emptyreset">Reset the filters</button></div>';
+    $("emptyreset").onclick=()=>$("reset").click(); return;}
 
   // Built as ONE string and parsed once, rather than createElement +
   // innerHTML + appendChild per row. The old loop did that ~420 times on a
@@ -1788,9 +1905,24 @@ function render(){
 // A phone, or any touch screen up to 900px: a foldable opened up is ~700-850px
 // wide and got the tablet layout, first event two screens down under the filters.
 const PHONE = matchMedia("(max-width:600px),(pointer:coarse) and (max-width:900px)");
+function setOn(b, on){ b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); }
+// The panel repeats the dates and the biggest towns, so that from halfway down
+// the list every filter is one tap away in the slim bar.
+$("fs-when").innerHTML = [...document.querySelectorAll("#whenchips [data-w]")]
+  .map(b => `<button type="button" class="cat" data-w="${b.dataset.w}">${b.textContent}</button>`).join("");
+$("fs-tod").innerHTML = [...$("tod").options]
+  .map(o => `<button type="button" class="cat" data-tod="${o.value}">${o.text}</button>`).join("");
+$("fs-where").innerHTML = ["", ...TOP_TOWNS]
+  .map(t => `<button type="button" class="cat" data-town="${esc(t)}">${esc(t) || "All towns"}</button>`).join("");
+$("fs-tod").onclick = e => { const b = e.target.closest("[data-tod]"); if(!b) return; $("tod").value = b.dataset.tod; render(); };
+$("fs-where").onclick = e => {
+  const b = e.target.closest("[data-town]"); if(!b) return;
+  const t = b.dataset.town;
+  if(!t) townSel.clear(); else if(townSel.has(t)) townSel.delete(t); else townSel.add(t);
+  syncTown(); render();
+};
 function syncPhoneBar(when, count){
-  document.querySelectorAll("#whenrow [data-w]").forEach(b =>
-    b.classList.toggle("on", b.dataset.w === when));
+  document.querySelectorAll("#whenrow [data-w], #fs-when [data-w]").forEach(b => setOn(b, b.dataset.w === when));
   // Keep the chosen date button in view: "30 days", the default, sits past the
   // right edge on a phone, and an unseen selection reads as no selection.
   const on = $("whenchips").querySelector(".on"), row = $("whenchips");
@@ -1806,11 +1938,15 @@ function syncPhoneBar(when, count){
   } else ind.style.opacity = "0";
   if(on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth))
     row.scrollLeft = on.offsetLeft - row.offsetLeft - 8;
-  const n = active.size + ($("freeonly").checked?1:0) + ($("online").checked?1:0);
-  $("fbtn-n").textContent = n || "";
+  const n = active.size + ($("freeonly").checked?1:0) + ($("online").checked?1:0) + ($("tod").value?1:0);
+  $("fbtn-n").textContent = $("slim-n").textContent = n || "";
+  document.querySelectorAll("#fs-tod [data-tod]").forEach(b => setOn(b, b.dataset.tod === $("tod").value));
+  document.querySelectorAll("#fs-where [data-town]").forEach(b =>
+    setOn(b, b.dataset.town ? townSel.has(b.dataset.town) : !townSel.size));
+  syncBand();
   $("fsheet-go").textContent = `Show ${count} event${count===1?"":"s"}`;
 }
-document.querySelectorAll("#whenrow [data-w]").forEach(b => b.onclick = () => {
+document.querySelectorAll("#whenrow [data-w], #fs-when [data-w]").forEach(b => b.onclick = () => {
   $("when").value = b.dataset.w;
   $("when").onchange();
   if(b.dataset.w !== "pick") b.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -1832,18 +1968,88 @@ function placeFilters(){
 }
 placeFilters();
 PHONE.addEventListener("change", placeFilters);
-$("fbtn").onclick = () => $("fsheet").showModal();
+$("fbtn").onclick = $("slim-f").onclick = () => $("fsheet").showModal();
 $("fsheet-close").onclick = $("fsheet-go").onclick = () => $("fsheet").close();
 $("fsheet-reset").onclick = () => $("reset").click();
 $("fsheet").addEventListener("click", e => { if(e.target === $("fsheet")) $("fsheet").close(); });
 
-// Band words search for themselves.
+// ---------- the band ----------
+// Tapping a word shows that category (or town) and nothing else; tapping it
+// again goes back. The words on the band, the category boxes and the town menu
+// are three handles on the same two sets, so they always agree.
+function syncBand(){
+  document.querySelectorAll("#mq button").forEach(b => setOn(b, b.dataset.k
+    ? active.has(b.dataset.k) : townSel.has(b.dataset.t)));
+}
+function syncCats(){
+  document.querySelectorAll("#cats .cat").forEach(c => c.classList.toggle("on",
+    c.dataset.k ? active.has(c.dataset.k) : active.size === 0));
+}
 $("mq").addEventListener("click", e => {
-  const a = e.target.closest("a[data-q]"); if(!a) return;
-  e.preventDefault();
-  $("q").value = a.dataset.q; render();
-  $("bar").scrollIntoView({behavior:"smooth", block:"start"});
+  const b = e.target.closest("button"); if(!b) return;
+  const was = b.classList.contains("on");
+  $("q").value = "";                          // a left-over search would hide the result
+  if(b.dataset.k){
+    active.clear(); if(!was) active.add(b.dataset.k);
+    syncCats();
+  } else {
+    townSel.clear();
+    if(!was) townSel.add(b.dataset.t); else if(TOWNS.includes("Nice")) townSel.add("Nice");
+    syncTown();
+  }
+  render();
+  // Only move the page when the result is out of sight; otherwise leave the band
+  // under the finger so another word can be tried.
+  const at = document.querySelector(".viewrow").getBoundingClientRect().top;
+  if(at > innerHeight * .75 || at < 0)
+    $("bar").scrollIntoView({behavior: "smooth", block: "start"});
 });
+{
+  const band = $("band"), mq = $("mq"), SPEED = 26;      // px a second
+  const third = () => mq.scrollWidth / 3;
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let pos = 0, last = 0, held = false, touched = false, seen = true, idle = 0;
+  // Three copies: hop back to the middle one whenever the ends come near. Only
+  // ever while nothing is moving, or it would cut a swipe short on an iPhone.
+  const recentre = () => {
+    const w = third(); if(!w) return;
+    if(band.scrollLeft < w * .5) band.scrollLeft += w;
+    else if(band.scrollLeft > w * 1.75) band.scrollLeft -= w;
+    pos = band.scrollLeft;
+  };
+  requestAnimationFrame(() => { band.scrollLeft = third(); pos = band.scrollLeft; });
+  band.addEventListener("scroll", () => { clearTimeout(idle); idle = setTimeout(recentre, 180); }, {passive: true});
+  // A finger on it stops it for good: words that run away are hard to tap. A
+  // mouse or the keyboard only holds it while it is there.
+  band.addEventListener("touchstart", () => { touched = true; }, {passive: true});
+  band.addEventListener("wheel", () => { touched = true; }, {passive: true});
+  band.addEventListener("pointerenter", e => { if(e.pointerType === "mouse") held = true; });
+  band.addEventListener("pointerleave", e => { if(e.pointerType === "mouse") held = false; });
+  band.addEventListener("focusin", () => { held = true; });
+  band.addEventListener("focusout", () => { held = false; });
+  // A mouse has no swipe, so it can drag the band instead.
+  let drag = null;
+  band.addEventListener("pointerdown", e => { if(e.pointerType === "mouse" && e.button === 0) drag = {x: e.clientX, l: band.scrollLeft, moved: false}; });
+  addEventListener("pointermove", e => { if(!drag) return;
+    if(Math.abs(e.clientX - drag.x) > 5) drag.moved = true;
+    if(drag.moved) band.scrollLeft = drag.l - (e.clientX - drag.x); });
+  addEventListener("pointerup", () => { if(drag && drag.moved){ const d = drag; setTimeout(() => { if(drag === d) drag = null; }, 0); } else drag = null; });
+  band.addEventListener("click", e => { if(drag && drag.moved){ e.stopPropagation(); e.preventDefault(); } }, true);
+  if("IntersectionObserver" in window) new IntersectionObserver(([en]) => { seen = en.isIntersecting; }).observe(band);
+  // Copies two and three are for the eye; a keyboard or screen reader gets one.
+  [...mq.children].forEach((sp, i) => { if(Math.floor(i / (mq.children.length / 3)) !== 1){
+    sp.setAttribute("aria-hidden", "true"); sp.firstElementChild.tabIndex = -1; } });
+  const step = t => {
+    const dt = Math.min(64, t - last); last = t;
+    if(!touched && !held && !drag && seen && !still.matches && !active.size){
+      pos += SPEED * dt / 1000;
+      if(pos > third() * 1.75) pos -= third();
+      band.scrollLeft = pos;
+    } else pos = band.scrollLeft;
+    if(!touched) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(t => { last = t; step(t); });
+}
 
 // Slim bar: in once the big title has scrolled off the top, out when it returns.
 if("IntersectionObserver" in window){
@@ -1866,10 +2072,10 @@ $("when").onchange=()=>{
   }
   render();
 };
-$("online").onchange=render; $("freeonly").onchange=render;
+$("tod").onchange=render; $("online").onchange=render; $("freeonly").onchange=render;
 // Reset returns to the page's opening state, which includes Nice — not to a
 // blank slate. Landing on all 109 communes is not what "reset" means here.
-$("reset").onclick=()=>{$("q").value="";$("when").value="30";$("day").value="";
+$("reset").onclick=()=>{$("q").value="";$("tod").value="";$("when").value="30";$("day").value="";
   townSel.clear(); if(TOWNS.includes("Nice")) townSel.add("Nice"); syncTown();
   $("online").checked=false; $("freeonly").checked=false;
   active.clear();
@@ -2115,7 +2321,7 @@ document.addEventListener("click", ev=>{
 const MAP_STYLE = {light: "https://tiles.openfreemap.org/styles/positron",
                    dark:  "https://tiles.openfreemap.org/styles/dark"};
 const NICE = [7.2683, 43.7009];           // lon, lat — MapLibre's order
-var map = null, mapOn = false, hourFrom = 18, me = null, meMarker = null, pop = null;
+var map = null, mapOn = mapOn || false, me = null, meMarker = null, fitKey = "", picked = null;
 // Keep what render() already put here: a plain `= []` runs AFTER the first draw
 // and would wipe it, which is exactly what left the map empty first try.
 var lastShown = lastShown || [];
@@ -2127,51 +2333,59 @@ function loadMapLibre(){
   const css = document.createElement("link");
   css.rel = "stylesheet";
   css.href = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css";
+  // Both files, not just the script: on a slow phone the map used to start before
+  // its stylesheet had arrived and came up without a layout.
+  const styled = new Promise(ok => { css.onload = css.onerror = ok; });
   document.head.appendChild(css);
-  return new Promise((ok, no) => {
+  return Promise.all([styled, new Promise((ok, no) => {
     const sc = document.createElement("script");
     sc.src = "https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.js";
-    sc.onload = ok; sc.onerror = no; document.head.appendChild(sc);
-  });
+    sc.onload = ok; sc.onerror = () => { sc.remove(); no(); }; document.head.appendChild(sc);
+  })]);
 }
 
-// What the dots mean, in one place: a filled dot is an event starting in the
-// two hours the slider shows; a hollow one has no time given; a faded one sits
-// on its town rather than its venue, because the venue is not on the map yet.
-const DOT_PAINT = {
-  "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 3.5, 13, 6, 16, 8],
-  "circle-color": "#1f3bff",
-  "circle-opacity": ["case", ["get", "notime"], 0, ["get", "approx"], 0.45, 0.9],
-  "circle-stroke-width": ["case", ["get", "notime"], 2, 1],
-  "circle-stroke-color": ["case", ["get", "notime"], "#1f3bff", "#0e0e0e"],
-};
+// What the dots mean, in one place. Each dot is a PLACE with everything on there;
+// the number says how many. Close neighbours join into one larger dot that opens
+// up as you zoom in, so no event is ever buried under another. A hollow dot has
+// no time given; a faded one sits on its town because the venue is not known.
+const SIZE = ["step", ["get", "sum"], 7, 2, 12, 10, 15, 50, 19];
+const LAYERS = [
+  {id: "clusters", type: "circle", source: "events", filter: ["has", "point_count"], paint: {
+    "circle-radius": SIZE, "circle-color": "#1f3bff", "circle-stroke-width": 2, "circle-stroke-color": "#fff"}},
+  {id: "dots", type: "circle", source: "events", filter: ["!", ["has", "point_count"]], paint: {
+    "circle-radius": SIZE, "circle-color": "#1f3bff",
+    "circle-opacity": ["case", ["all", ["get", "notime"], ["==", ["get", "sum"], 1]], 0, ["get", "approx"], 0.55, 1],
+    "circle-stroke-width": 2,
+    "circle-stroke-color": ["case", ["all", ["get", "notime"], ["==", ["get", "sum"], 1]], "#1f3bff", "#fff"]}},
+  {id: "counts", type: "symbol", source: "events", filter: [">", ["get", "sum"], 1],
+    layout: {"text-field": ["to-string", ["get", "sum"]], "text-font": ["Noto Sans Regular"], "text-size": 11.5,
+      "text-allow-overlap": true, "text-ignore-placement": true},
+    paint: {"text-color": "#fff"}},
+];
+function addDots(){
+  if(map.getSource("events")) return;
+  map.addSource("events", {type: "geojson", data: {type: "FeatureCollection", features: []},
+    cluster: true, clusterRadius: 34, clusterMaxZoom: 15,
+    clusterProperties: {sum: ["+", ["get", "sum"]]}});
+  LAYERS.forEach(l => map.addLayer(l));
+}
 
 function initMap(){
   map = new maplibregl.Map({
     container: "mapbox",
     style: DARKMQ.matches ? MAP_STYLE.dark : MAP_STYLE.light,
     center: NICE, zoom: 12, attributionControl: {compact: true},
+    dragRotate: false, pitchWithRotate: false,
   });
-  map.addControl(new maplibregl.NavigationControl({showCompass: false}), "bottom-right");
-  map.on("load", () => {
-    map.addSource("events", {type: "geojson", data: {type: "FeatureCollection", features: []}});
-    map.addLayer({id: "dots", type: "circle", source: "events", paint: DOT_PAINT});
-    map.on("click", "dots", showPopup);
-    map.on("mouseenter", "dots", () => map.getCanvas().style.cursor = "pointer");
-    map.on("mouseleave", "dots", () => map.getCanvas().style.cursor = "");
-    drawDots();
-  });
-  DARKMQ.addEventListener("change", () => {
-    if(!map) return;
-    map.setStyle(DARKMQ.matches ? MAP_STYLE.dark : MAP_STYLE.light);
-    map.once("styledata", () => {
-      if(!map.getSource("events")){
-        map.addSource("events", {type: "geojson", data: {type: "FeatureCollection", features: []}});
-        map.addLayer({id: "dots", type: "circle", source: "events", paint: DOT_PAINT});
-      }
-      drawDots();
-    });
-  });
+  map.touchZoomRotate.disableRotation();       // a pinch zooms; it never tilts the city
+  map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+  map.on("style.load", () => { addDots(); drawDots(); });
+  map.on("click", tapMap);
+  map.on("moveend", () => { if(!picked) drawMapList(); });
+  map.on("mousemove", e => { map.getCanvas().style.cursor = dotsNear(e.point, 4).length ? "pointer" : ""; });
+  DARKMQ.addEventListener("change", () => map.setStyle(DARKMQ.matches ? MAP_STYLE.dark : MAP_STYLE.light));
+  // Rotating the phone or folding it open changes the box under the map.
+  if("ResizeObserver" in window) new ResizeObserver(() => { if(mapOn) map.resize(); }).observe($("mapbox"));
 }
 
 // Distance in a straight line, which is all a dot on a map ever promises.
@@ -2182,32 +2396,37 @@ function metres(a, b){
   return Math.round(2 * R * Math.asin(Math.sqrt(x)));
 }
 const walk = m => m < 950 ? `${m} m away` : `${(m / 1000).toFixed(1)} km away`;
-const hh = h => String(h % 24).padStart(2, "0") + ":00";
 
 function drawDots(){
   if(!map || !map.getSource("events")) return;
-  const from = hourFrom, to = hourFrom + 2;
+  picked = null;
   const placed = lastShown.filter(e => typeof e.lat === "number");
-  let shown = 0, noTime = 0;
-  const features = [];
+  const places = new Map();
   placed.forEach(e => {
-    let notime = false;
-    if(e.time){
-      const h = +e.time.slice(0, 2) + (+e.time.slice(3, 5)) / 60;
-      const hNight = h < 6 ? h + 24 : h;      // half past midnight belongs to the night before
-      if(hNight < from || hNight >= to) return;
-      shown++;
-    } else { notime = true; noTime++; }
-    features.push({type: "Feature", geometry: {type: "Point", coordinates: [e.lon, e.lat]},
-                   properties: {fp: e.fingerprint, notime, approx: !!e.approx}});
+    const k = e.lat.toFixed(4) + "," + e.lon.toFixed(4);
+    if(!places.has(k)) places.set(k, []);
+    places.get(k).push(e);
   });
+  const features = [...places.values()].map(list => ({type: "Feature",
+    geometry: {type: "Point", coordinates: [list[0].lon, list[0].lat]},
+    properties: {fps: JSON.stringify(list.map(e => e.fingerprint)), sum: list.length,
+                 notime: list.every(e => !e.time), approx: list.every(e => !!e.approx)}}));
   map.getSource("events").setData({type: "FeatureCollection", features});
-  $("map-hour-l").textContent = `${hh(from)} – ${hh(to)}`;
-  $("map-note").textContent =
-    `${shown} event${shown === 1 ? "" : "s"} ${rangeLabel} starting between ${hh(from)} and ${hh(to)}` +
-    (noTime ? ` · ${noTime} with no time given (hollow)` : "") +
-    (placed.length < lastShown.length
-      ? ` · ${lastShown.length - placed.length} not placed on the map yet` : "");
+  const off = lastShown.length - placed.length;
+  $("map-note").textContent = `${placed.length} event${placed.length === 1 ? "" : "s"} ${rangeLabel}` +
+    (off ? ` · ${off} without a known place, in the list only` : "");
+  drawMapList();
+  // Follow the filter: choosing Antibes used to leave the map looking at Nice.
+  const key = [...townSel].sort().join("|") + "#" + $("q").value.trim();
+  if(key !== fitKey && features.length){
+    const first = !fitKey; fitKey = key;
+    const trim = (v, f) => v[Math.min(v.length - 1, Math.max(0, Math.round((v.length - 1) * f)))];
+    const xs = placed.map(e => e.lon).sort((a,b) => a-b), ys = placed.map(e => e.lat).sort((a,b) => a-b);
+    // The outermost few are dropped so one stray pin cannot zoom out the whole map.
+    const cut = placed.length > 20 ? .04 : 0;
+    map.fitBounds([[trim(xs, cut), trim(ys, cut)], [trim(xs, 1-cut), trim(ys, 1-cut)]],
+      {padding: 48, maxZoom: 14.5, duration: first || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600});
+  }
 }
 
 // The day on a map card. The map can show 30 days of dots at once, so a time
@@ -2221,44 +2440,242 @@ function popDay(e){
   return new Date(e.start + "T12:00:00").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"});
 }
 
-function showPopup(ev){
-  const f = ev.features[0], e = FP_MAP.get(f.properties.fp);
-  if(!e) return;
-  const at = [e.lat, e.lon];
-  const far = me ? `<span class="pop-m">${walk(metres(me, at))}</span>` : "";
-  if(pop) pop.remove();
-  pop = new maplibregl.Popup({closeButton: true, maxWidth: "260px"})
-    .setLngLat(f.geometry.coordinates)
-    .setHTML(`<span class="pop-d">${esc(popDay(e))}${e.time ? " · " + esc(e.time) : ""}</span>
-      <span class="pop-m">${e.time ? "" : "Time not given"}${!e.time && e.approx ? " · " : ""}${e.approx ? "Place approximate" : ""}</span>
-      <span class="pop-t">${esc(e.title)}</span>
-      <span class="pop-m">${esc(e.venue || "")}${e.venue ? " · " : ""}${esc(e.town)}</span>${far}
-      <button type="button" class="pop-go" data-fp="${esc(e.fingerprint)}">See the event</button>`)
-    .addTo(map);
+// A fingertip covers far more than a dot, so look around the tap, nearest first.
+function dotsNear(p, r){
+  if(!map.getLayer("dots")) return [];
+  const far = f => { const q = map.project(f.geometry.coordinates); return (q.x-p.x)**2 + (q.y-p.y)**2; };
+  return map.queryRenderedFeatures([[p.x-r, p.y-r], [p.x+r, p.y+r]], {layers: ["clusters", "dots"]})
+    .sort((a,b) => far(a) - far(b));
 }
-
-document.addEventListener("click", ev => {
-  const b = ev.target.closest(".pop-go"); if(!b) return;
+function tapMap(ev){
+  const f = dotsNear(ev.point, PHONE.matches ? 14 : 4)[0];
+  if(!f){ if(picked){ picked = null; drawMapList(); } return; }
+  if(f.properties.cluster){
+    picked = null;
+    map.getSource("events").getClusterExpansionZoom(f.properties.cluster_id).then(z =>
+      map.easeTo({center: f.geometry.coordinates, zoom: Math.min(z + .3, 17)}));
+    return;
+  }
+  picked = JSON.parse(f.properties.fps).map(fp => FP_MAP.get(fp)).filter(Boolean);
+  map.easeTo({center: f.geometry.coordinates});
+  drawMapList();
+}
+// The list beside the map: everything in the part of the map you can see, or the
+// one place you tapped. Same order and same day headings as the main list.
+const LIST_MAX = 120;
+function drawMapList(){
+  if(!map) return;
+  const box = map.getBounds();
+  const here = picked || lastShown.filter(e => typeof e.lat === "number" && box.contains([e.lon, e.lat]));
+  const dayOf = e => isStanding(e) && e.start <= TODAY ? "runs" : e.start < TODAY ? TODAY : e.start;
+  const rank = e => dayOf(e) === "runs" ? "9999" : dayOf(e);
+  const list = here.slice().sort((a,b) => rank(a).localeCompare(rank(b)) ||
+    (a.time || "99").localeCompare(b.time || "99") || a.title.localeCompare(b.title));
+  const e0 = list[0], n = `${list.length} event${list.length === 1 ? "" : "s"}`;
+  let head = "", sub = "";
+  if(picked && e0){
+    const approx = list.every(e => e.approx), same = list.every(e => e.venue === e0.venue);
+    head = approx ? e0.town : same && e0.venue ? e0.venue : n;
+    sub = [head === n ? "at this spot" : n, approx ? "exact place not known" : "", me && !approx ? walk(metres(me, [e0.lat, e0.lon])) : ""].filter(Boolean).join(" · ");
+  } else { head = n; sub = "in this part of the map"; }
+  let last = "", html = "";
+  list.slice(0, LIST_MAX).forEach(e => {
+    const d = dayOf(e);
+    if(d !== last){ last = d; html += `<div class="ml-day">${d === "runs" ? "Running now" : d === TODAY ? "Today" : fmtDay(d)}</div>`; }
+    const where = [picked && e.venue === head ? "" : (e.venue || (e.approx ? "Place not given" : "")), e.town === "Nice" ? "" : e.town].filter(Boolean).join(" · ");
+    const till = d === "runs" && e.end ? `Until ${fmtShort(e.end)}` : "";
+    html += `<button type="button" class="ml-ev" data-fp="${esc(e.fingerprint)}"><span class="t">${esc(e.time || "")}</span>
+      <span><b>${e.free ? '<span class="pill free">Free</span>' : ""}${esc(e.title)}</b><span class="w">${esc([till, where].filter(Boolean).join(" · "))}</span></span></button>`;
+  });
+  if(list.length > LIST_MAX) html += `<div class="ml-empty">${list.length - LIST_MAX} more. Zoom in, or choose a date, to see them.</div>`;
+  if(!list.length) html = `<div class="ml-empty">Nothing here for these filters. Move or zoom out the map.</div>`;
+  $("maplist").innerHTML = `<div class="ml-head"><b>${esc(head)}<small>${esc(sub)}</small></b>${picked ? '<button type="button" id="ml-all">Show all</button>' : ""}</div><div class="ml-body">${html}</div>`;
+}
+$("maplist").addEventListener("click", ev => {
+  if(ev.target.closest("#ml-all")){ picked = null; drawMapList(); return; }
+  const b = ev.target.closest(".ml-ev"); if(!b) return;
   const e = FP_MAP.get(b.dataset.fp); if(!e) return;
-  if(PHONE.matches || (SPLIT && SPLIT.matches)) openEvent(b.dataset.fp, true);
+  if(PHONE.matches) openEvent(b.dataset.fp, true);
   else if(e.url) window.open(e.url, "_blank", "noopener");
 });
 
-function showMap(on){
-  mapOn = on;
-  $("view-map").setAttribute("aria-pressed", on ? "true" : "false");
-  $("view-list").setAttribute("aria-pressed", on ? "false" : "true");
-  $("mapwrap").hidden = !on;
-  document.querySelector(".feed").hidden = on;
-  if(!on) return;
+// ---------- venues ----------
+// The same room arrives under several spellings: "Les distilleries idéales",
+// "Arty Studio, 25 bis Rue Gubernatis", "Francis-Gag (Théâtre)". They are joined
+// on the words that matter, address and punctuation dropped, and the spelling
+// most listings use is the one shown.
+const STREET = "rue|avenue|av|bd|boulevard|bvd|place|pl|quai|chemin|route|rte|prom|promenade|impasse|allee|allees|via|corso|cor|cours|descente|esplanade|montee|traverse";
+const STREET_RE = new RegExp(`^(\\d+\\s*(bis|ter)?\\s*[,/]?\\s*(\\d+\\s*)?)(${STREET})?\\b|^(rue|avenue|av|boulevard|bd|bvd|route|rte|chemin|via|corso)\\b`);
+function venueName(raw){
+  let v = raw.replace(/\s+/g, " ").trim();
+  const par = v.match(/^(.+?)\s*\((.+)\)$/);          // "Eau Vive (Théâtre de l')"
+  if(par && /^l['’]$/i.test(par[2])) v = "L'" + par[1];      // "Entre-Pont (L')"
+  else if(par && par[2].toLowerCase() === "centre culturel") v = par[1];
+  else if(par && /th[eé][aâ]tre|^centre culturel/i.test(par[2])){
+    const pre = par[2].charAt(0).toUpperCase() + par[2].slice(1);
+    v = /['’]$/.test(pre) ? pre + par[1] : pre + " " + par[1];
+  }
+  v = v.split(",")[0];
+  v = v.replace(/\s+-\s+[A-ZÉÈ' -]+$/, m => TOWN_CANON.has(m.replace(/^\s+-\s+/, "").toLowerCase()) ? "" : m);
+  v = v.replace(/\s+-?\s*Nice$/, (m, at) => at > 14 && /-/.test(m) ? "" : m);
+  // "Espace Jean Gabin Place de la Gare routière": an address with no comma.
+  const cut = v.search(/\s+\d+([/-]\d+)?\s*(bis|ter)?,?\s+(rue|avenue|av\.?|bd|boulevard|place|quai|chemin|route)\b/i);
+  if(cut > 4) v = v.slice(0, cut);
+  // The same without a number: "Allianz Riviera Boulevard des jardiniers". Only
+  // when the word before is a name, so "Maison de la Rue" keeps its street.
+  const st = v.match(/^(.{5,}?)\s+(Boulevard|Avenue|Rue|Quai|Chemin|All[ée]es?|Place d|bd)\b/);
+  if(st && !/(^|\s)(de|la|du|des|le|les|l|et|-|à)$/i.test(st[1])) v = st[1];
+  v = v.trim().replace(/[ ,·-]+$/, "");
+  return VENUE_ALIAS[fold(v)] || v;
+}
+// Spellings no rule could join safely. Left side: lower case, no accents.
+const VENUE_ALIAS = {
+  "distilleries ideale": "Les distilleries idéales", "cum - centre universitaire mediterraneen": "Centre Universitaire Méditerranéen",
+  "salle blackbox": "Salle Black Box", "musee des beaux-arts jules cheret": "Musée des Beaux-Arts",
+  "centre culturel de la providence": "Centre Culturel la Providence", "frigo": "Frigo 16", "frigo 16 · le 109": "Frigo 16",
+  "villa st exupery": "Villa Saint Exupéry", "hostel villa saint exupery beach": "Villa Saint Exupéry",
+  "cdn - theatre national de nice": "Théâtre National de Nice - Les Franciscains", "casino barriere le ruhl nice 1": "Casino Barrière Le Ruhl",
+  "theatre national de nice - salle de la cuisine": "Théâtre National de Nice - La Cuisine",
+  "theatre national de nice - salle des franciscains": "Théâtre National de Nice - Les Franciscains",
+  "tour - animanice gorbella": "Centre AnimaNice Gorbella", "la tour (theatre de la) - animanice gorbella": "Théâtre de la Tour",
+  "espace laure ecard boulevard saint-roch": "Espace Laure Ecard", "stade allianz riviera bd des jardiniers": "Allianz Riviera",
+  "cinematheque": "Cinémathèque de Nice",
+};
+// What some sources put in the venue field that is not a place.
+const NOT_VENUE = /^(agenda tango|ilovenice|swingin'?nice|restaurant of the week|centre-ville|vieux nice|gymnase$)/;
+const venueKey = v => fold(v).replace(/[^a-z0-9]+/g, " ").replace(/\b(le|la|les|l|de|du|des|d|salle|saint|st|sainte|ste)\b/g, " ").replace(/\s+/g, " ").trim();
+let VENUES = null, vnSort = "az", vnOpen = null;
+function buildVenues(){
+  const by = new Map();
+  EVENTS.forEach(e => {
+    if(e.online || e.cancelled || !e.venue || (e.end || e.start) < TODAY) return;
+    const name = venueName(e.venue), f = fold(name);
+    // An address, a bus stop or the town's own name is not a venue.
+    if(name.length < 3 || f === fold(e.town) || STREET_RE.test(f) || /^(arret|arrets)\b/.test(f) || NOT_VENUE.test(f) || TOWN_CANON.has(name.toLowerCase())) return;
+    const k = (venueKey(name) || f) + "|" + e.town;
+    if(!by.has(k)) by.set(k, {key: k, town: e.town, names: new Map(), raws: new Map(), events: []});
+    const v = by.get(k);
+    v.names.set(name, (v.names.get(name) || 0) + 1);
+    v.events.push(e);
+  });
+  VENUES = [...by.values()].map(v => {
+    v.name = [...v.names.entries()].sort((a,b) => b[1]-a[1])[0][0];
+    v.name = v.name.charAt(0).toUpperCase() + v.name.slice(1);
+    v.hay = fold([v.name, v.town, ...v.names.keys()].join(" "));
+    // Filed under its own name, not under "The": La Zonmé sits with the Z's.
+    v.sort = fold(v.name).replace(/^(le |la |les |l['’] ?)/, "");
+    v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));
+    return v;
+  });
+}
+function renderVenues(){
+  if(!VENUES) buildVenues();
+  const q = fold($("q").value.trim());
+  const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free);
+  const list = VENUES.filter(v => (q ? v.hay.includes(q) : !townSel.size || townSel.has(v.town)))
+    .map(v => ({v, evs: v.events.filter(pick)})).filter(x => x.evs.length);
+  list.sort((a,b) => vnSort === "az" ? a.v.sort.localeCompare(b.v.sort, "fr") : b.evs.length - a.evs.length || a.v.sort.localeCompare(b.v.sort, "fr"));
+  const place = q ? "" : townSel.size === 1 ? ` in ${[...townSel][0]}` : townSel.size ? ` in ${townSel.size} towns` : "";
+  let letter = "", html = "";
+  list.forEach(({v, evs}) => {
+    if(vnSort === "az"){
+      const c = v.sort.charAt(0).toUpperCase(), L = /[A-Z]/.test(c) ? c : "#";
+      if(L !== letter){ letter = L; html += `<div class="vn-let">${L}</div>`; }
+    }
+    const n = evs[0], open = v.key === vnOpen;
+    const day = popDay(n);
+    html += `<div class="vn"><button type="button" class="vn-h" data-v="${esc(v.key)}" aria-expanded="${open}">
+      <b>${esc(v.name)}</b><i>${evs.length}</i>
+      <span>${townSel.size === 1 && !q ? "" : esc(v.town) + " · "}Next: ${esc(day)}${n.time ? " " + esc(n.time) : ""}, ${esc(n.title)}</span></button>${open ? venueBody(v, evs) : ""}</div>`;
+  });
+  $("venues").innerHTML = `<div class="vn-top"><p>${list.length} venue${list.length === 1 ? "" : "s"}${place} with something coming up, any date. Tap one for its programme.</p>
+    <div class="vn-sort" role="group" aria-label="Order"><button type="button" data-s="az" class="${vnSort === "az" ? "on" : ""}">A–Z</button><button type="button" data-s="n" class="${vnSort === "n" ? "on" : ""}">Most events</button></div></div>
+    ${list.length ? `<div class="vn-grid">${html}</div>` : '<div class="empty">No venue matches those filters.</div>'}`;
+}
+function venueBody(v, evs){
+  const url = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(v.name + ", " + v.town);
+  return `<div class="vn-in">${evs.map(e => `<button type="button" class="ml-ev" data-fp="${esc(e.fingerprint)}">
+    <span class="t">${esc(popDay(e))}${e.time ? "<br>" + esc(e.time) : ""}</span>
+    <span><b>${e.free ? '<span class="pill free">Free</span>' : ""}${esc(e.title)}</b><span class="w">${esc(CATNAME[e.category] || e.category)}</span></span></button>`).join("")}
+    <a class="vn-map" href="${esc(url)}" target="_blank" rel="noopener">Directions</a></div>`;
+}
+$("venues").addEventListener("click", ev => {
+  const s = ev.target.closest("[data-s]"); if(s){ vnSort = s.dataset.s; renderVenues(); return; }
+  const h = ev.target.closest(".vn-h");
+  if(h){
+    vnOpen = vnOpen === h.dataset.v ? null : h.dataset.v;
+    const y = h.getBoundingClientRect().top;
+    renderVenues();
+    // Keep the tapped name where it was: opening one closes another above it.
+    const again = document.querySelector(`.vn-h[data-v="${CSS.escape(h.dataset.v)}"]`);
+    if(again) scrollBy(0, again.getBoundingClientRect().top - y);
+    return;
+  }
+  const b = ev.target.closest(".ml-ev"); if(!b) return;
+  const e = FP_MAP.get(b.dataset.fp); if(!e) return;
+  if(PHONE.matches) openEvent(b.dataset.fp, true);
+  else if(e.url) window.open(e.url, "_blank", "noopener");
+});
+
+// The views of the same filtered events. "runs" is a view on phones only.
+function showView(v){
+  view = v; mapOn = v === "map";
+  [["view-list", "list"], ["onnow", "runs"], ["view-venues", "venues"], ["view-map", "map"]].forEach(([id, k]) =>
+    $(id).setAttribute("aria-pressed", v === k ? "true" : "false"));
+  document.body.classList.toggle("view-runs", v === "runs");
+  document.body.classList.toggle("view-map", mapOn);
+  $("mapwrap").hidden = !mapOn;
+  $("venues").hidden = v !== "venues";
+  document.querySelector(".feed").hidden = mapOn || v === "venues";
+  if(v === "venues") renderVenues();
+  if(v === "runs") openRuns();
+  if(!mapOn) return;
+  if(PHONE.matches){
+    const y = document.querySelector(".viewrow").getBoundingClientRect().top + scrollY - 72;
+    scrollTo({top: y, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+  }
+  $("map-note").textContent = "Loading the map…";
   loadMapLibre().then(() => {
     if(!map) initMap(); else { map.resize(); drawDots(); }
-  }).catch(() => { $("map-note").textContent = "The map could not load. The list still works."; });
+  }).catch(() => { map = null; $("map-note").textContent = "The map could not load. The list still works."; });
 }
-$("view-map").onclick = () => showMap(true);
-$("view-list").onclick = () => showMap(false);
-$("map-hour").oninput = e => { hourFrom = +e.target.value; drawDots(); };
+$("view-map").onclick = () => showView("map");
+$("view-list").onclick = () => showView("list");
+$("onnow").onclick = () => showView("runs");
+$("view-venues").onclick = () => showView("venues");
+// "Browse by venue" at the foot of the page: the busiest venues anywhere, then all.
+// Each is a real link (/?venue=...) so it can be copied, opened apart or shared.
+function goVenue(key){
+  const v = VENUES.find(x => x.key === key); if(!v) return false;
+  $("q").value = ""; $("freeonly").checked = false; active.clear(); syncCats();
+  townSel.clear(); townSel.add(v.town); syncTown();
+  vnOpen = key; showView("venues"); render();
+  const h = document.querySelector(`.vn-h[data-v="${CSS.escape(key)}"]`);
+  if(h) scrollTo({top: h.getBoundingClientRect().top + scrollY - 80});
+  return true;
+}
+(() => {
+  buildVenues();
+  const box = $("browse-venues"); if(!box) return;
+  const top = VENUES.slice().sort((a,b) => b.events.length - a.events.length).slice(0, 16);
+  box.querySelector("ul").innerHTML = top.map(v =>
+    `<li><a href="/?venue=${encodeURIComponent(v.key)}" data-v="${esc(v.key)}">${esc(v.name)} <i>${v.events.length}</i></a></li>`).join("") +
+    `<li><a href="/?view=venues" data-all="1">All ${VENUES.length} venues</a></li>`;
+  box.hidden = false;
+  box.addEventListener("click", ev => {
+    const a = ev.target.closest("a"); if(!a || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    if(a.dataset.v) goVenue(a.dataset.v);
+    else { $("q").value = ""; townSel.clear(); syncTown(); vnOpen = null; showView("venues"); render();
+      document.querySelector(".viewrow").scrollIntoView(); }
+  });
+  const want = new URLSearchParams(location.search).get("venue");
+  if(want) goVenue(want);
+})();
+{ const v = new URLSearchParams(location.search).get("view"); if(v === "venues" || v === "map") showView(v); }
+PHONE.addEventListener("change", () => { if(view === "runs" && !PHONE.matches) showView("list"); });
 $("map-me").onclick = () => {
+  if(!map) return;
   if(!navigator.geolocation){ $("map-note").textContent = "This browser will not share where you are."; return; }
   $("map-note").textContent = "Finding where you are…";
   navigator.geolocation.getCurrentPosition(pos => {
@@ -2291,7 +2708,7 @@ function whenLines(e){
 var SPLIT = null, paneFp = null;               // set below; var so render() may run first
 function openEvent(fp, push){
   const e = FP_MAP.get(fp); if(!e) return;
-  const inPane = !!(SPLIT && SPLIT.matches);
+  const inPane = !!(SPLIT && SPLIT.matches) && !mapOn && view !== "venues";   // the pane is hidden behind those views
   const day = e.start < TODAY ? TODAY : e.start;
   const [w1, w2] = whenLines(e);
   const where1 = e.venue || e.town, where2 = e.venue ? e.town : "";

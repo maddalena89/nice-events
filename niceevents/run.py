@@ -169,6 +169,17 @@ def cmd_scrape(args) -> int:
         print(f"    {CATEGORIES.get(cat, cat):<28} {n:>4}")
     if s["pending"]:
         print(f"\n  {s['pending']} submission(s) awaiting review — `run.py pending`")
+    # Start times that only exist on each event's own page (details.py).
+    if not getattr(args, "only", None):
+        try:
+            from . import details
+            with db.connect(args.db) as conn:
+                details.prune(conn)
+                read, hits = details.fetch_missing(conn)
+            print(f"  {read} event page(s) read for a time, {hits} had one")
+        except Exception as e:                 # never let this stop a scrape
+            log.warning("details: skipped (%s)", e)
+
     # New venues get a point on the map, a few per run. Only on a full scrape:
     # the fast submissions-only run must stay a couple of minutes, and one
     # lookup a second is the rule OpenStreetMap asks us to keep.
