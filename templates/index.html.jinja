@@ -1359,8 +1359,18 @@ const EVENTS = JSON.parse(document.getElementById("data").textContent);
 const tagsOf = e => e.tags || [e.category];
 const CATNAME = {{ cat_json }};
 const $ = id => document.getElementById(id);
-const iso = d => d.toISOString().slice(0,10);
-const TODAY = iso(new Date());
+// A Date's calendar day as it reads on the clock. Never toISOString(): that is
+// UTC, so until 1 or 2 in the morning in Nice it still said yesterday.
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+// Now, by the clock in Nice, wherever the reader is: an evening in New York must
+// not list events that are already over here.
+const nowNice = () => {
+  const p = {};
+  new Intl.DateTimeFormat("en-GB", {timeZone:"Europe/Paris", hourCycle:"h23", year:"numeric", month:"2-digit",
+    day:"2-digit", hour:"2-digit", minute:"2-digit"}).formatToParts(new Date()).forEach(x => { p[x.type] = +x.value; });
+  return new Date(p.year, p.month-1, p.day, p.hour, p.minute);
+};
+const TODAY = iso(nowNice());
 let active = new Set();
 
 // Share: a link back to this site with one event flagged (?e=<id>), which the
@@ -1517,7 +1527,7 @@ syncTown();
 }
 
 function weekendRange(){
-  const n=new Date(),d=n.getDay();
+  const n=nowNice(),d=n.getDay();
   const sat=new Date(n); sat.setDate(n.getDate()+((6-d+7)%7));
   const sun=new Date(sat); sun.setDate(sat.getDate()+1);
   return [iso(sat),iso(sun)];
@@ -1761,7 +1771,7 @@ function render(){
   // One chosen day. Anything on then matches, including a run that opened
   // earlier and is still on, because overlaps() compares ranges.
   else if(when==="pick") from=to=($("day").value||TODAY);
-  else if(when){const e=new Date();e.setDate(e.getDate()+ +when);to=iso(e);}
+  else if(when) to=addDays(TODAY, +when);
   const byTown = !q && townSel.size;
 
   const base=EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
@@ -1804,11 +1814,11 @@ function render(){
     slotTime(a[1]).localeCompare(slotTime(b[1]))||
     a[1].town.localeCompare(b[1].town,"fr")||a[1].title.localeCompare(b[1].title));
 
-  const w=new Date(); w.setDate(w.getDate()+7);
+  const w=addDays(TODAY,7);
   // Must honour the same online rule as the list, or the headline number
   // promises events the page then refuses to show.
   $("s-week").textContent=EVENTS.filter(e=>(showOnline||!e.online)&&
-    (!freeOnly||e.free)&&overlaps(e,TODAY,iso(w))).length;
+    (!freeOnly||e.free)&&overlaps(e,TODAY,w)).length;
   $("list-n").textContent = feed.length;
   $("tally").textContent=`${feed.length} listing${feed.length===1?"":"s"}`+
     (q?" · searching all towns and dates":
@@ -2420,7 +2430,7 @@ function drawDots(){
 function popDay(e){
   const end = e.end && e.end !== e.start ? e.end : null;
   if(end) return e.start <= TODAY ? `Until ${fmtShort(end)}` : `${fmtShort(e.start)} – ${fmtShort(end)}`;
-  const tmrw = iso(new Date(Date.now() + 864e5));
+  const tmrw = addDays(TODAY, 1);
   if(e.start === TODAY) return "Today";
   if(e.start === tmrw) return "Tomorrow";
   return new Date(e.start + "T12:00:00").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "short"});
@@ -2888,7 +2898,7 @@ document.addEventListener("click", ev => {
 // ---------- the Easter egg ----------
 let eggPick = null;
 function pickTonight(){
-  const now = new Date(), hm = String(now.getHours()).padStart(2,"0") + ":" + String(now.getMinutes()).padStart(2,"0");
+  const now = nowNice(), hm = String(now.getHours()).padStart(2,"0") + ":" + String(now.getMinutes()).padStart(2,"0");
   const ok = e => !e.cancelled && !e.online && !isStanding(e) && e.time;
   let pool = EVENTS.filter(e => ok(e) && e.start === TODAY && e.time >= hm && e.time >= "17:00");
   if(!pool.length) pool = EVENTS.filter(e => ok(e) && e.start === TODAY && e.time >= hm);
@@ -3549,7 +3559,7 @@ $("sform").addEventListener("submit", ev => {
   document.addEventListener("visibilitychange", () => {
     if(document.visibilityState === "hidden"){ if(wanted && !busy()) reload(); return; }
     // Back to a tab from an earlier day: its "Today" is wrong.
-    if(iso(new Date()) !== TODAY && navigator.onLine && !busy()) reload();
+    if(iso(nowNice()) !== TODAY && navigator.onLine && !busy()) reload();
   });
   if("serviceWorker" in navigator){
     const had = !!navigator.serviceWorker.controller;      // false on a first ever visit
