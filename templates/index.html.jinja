@@ -1530,6 +1530,8 @@ function weekendRange(){
   const n=nowNice(),d=n.getDay();
   const sat=new Date(n); sat.setDate(n.getDate()+((6-d+7)%7));
   const sun=new Date(sat); sun.setDate(sat.getDate()+1);
+  // On a Sunday the weekend is what is left of this one, not the next.
+  if(d===0) return [TODAY,TODAY];
   return [iso(sat),iso(sun)];
 }
 // A play on several separate nights (`dates`, grouped at build time) is only
