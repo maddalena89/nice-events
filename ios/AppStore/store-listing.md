@@ -1,0 +1,84 @@
+# App Store listing: What's on in Nice
+
+Everything to paste into App Store Connect. Character limits are Apple's.
+
+## App information
+
+| Field | Text | Limit |
+|---|---|---|
+| Name | What's on in Nice | 30 (17 used) |
+| Subtitle | Events in Nice & the 06 | 30 (23 used) |
+| Category | Lifestyle (second: Entertainment) | |
+| Price | Free | |
+| Age rating | 4+ (answer "None" to every question) | |
+| Bundle ID | com.whatsonnice.app | |
+| SKU | whatsonnice-ios-1 | any text, never shown |
+| Support URL | https://whatsonnice.com | |
+| Marketing URL | https://whatsonnice.com | optional |
+| Privacy Policy URL | https://whatsonnice.com/privacy.html | must be live and finished first, see checklist |
+| Copyright | 2026 [your name] | |
+
+## Promotional text (170)
+
+Concerts, exhibitions, tango, markets and nights out across Nice and the Alpes-Maritimes, gathered every night from venues and organisers. Free, no ads, no account.
+
+## Description (4000)
+
+Everything on in Nice and the Alpes-Maritimes, in one list.
+
+Every night, What's on in Nice gathers events from venues, museums, theatres, the city and local organisers, so you don't have to check twenty websites. Concerts, exhibitions, stage shows, tango and dance, guided visits, markets and brocantes, talks, sport, and nights out.
+
+FIND SOMETHING TO DO
+• Today, tomorrow, this weekend or the next 30 days
+• Pick your towns: Nice, Antibes, Cannes, Menton, Vence, Grasse and more
+• Filter by category, or show only free events
+• Search for an artist, a venue or a town
+• Exhibitions and other long runs are kept apart under "Running now", so they don't fill the list every day
+• The weather for each day, so you know if it's a terrace night
+
+SAVE AND GO
+• Tap the heart to save an event: it goes straight into your calendar, with an alert two hours before
+• Tap a title to open the organiser's page for tickets and details
+• Directions in Apple Maps
+• A map of everything on, with "near me"
+• Share any event with a link
+
+ADD AN EVENT
+Know something that isn't listed? Send it in from the app. Every event is reviewed before it goes live.
+
+PRIVATE BY DESIGN
+No account, no ads, no tracking. Your saved events stay on your phone. Your location is only used on your phone, for the map.
+
+Made in Nice. Also at whatsonnice.com.
+
+## Keywords (100, commas, no spaces after commas)
+
+agenda,sortir,que faire,concerts,expositions,cote d azur,alpes-maritimes,tango,weekend,antibes
+
+(94 characters. "Nice" and "events" are left out because they're already in the name and subtitle, which Apple searches too.)
+
+## What's new in this version
+
+First version.
+
+## App Review information
+
+- **Sign-in required:** No.
+- **Notes for the reviewer:**
+  > The app reads the public listings published nightly at whatsonnice.com/events.json. No account is needed. "Add an event" (in the More tab) sends a submission to a moderation queue; nothing is published without manual review, so a test submission from the review team is fine and will simply be rejected. Calendar access is asked the first time an event is saved, because saving adds it to the calendar (and unsaving removes it). Location is only used on the device to centre the map.
+- **Contact:** your name, phone and email (Apple only, never shown).
+
+## App Privacy ("nutrition label")
+
+Answer **Yes, we collect data**, then only these:
+
+| Data type | Used for | Linked to the person? | Used for tracking? |
+|---|---|---|---|
+| Contact info → Email address | App functionality | Yes | No |
+| User content → Other user content (the event details people send) | App functionality | Yes | No |
+
+Everything else: **not collected**. Saved events, calendar and location never leave the phone. The listings and weather requests send nothing about the person.
+
+## Screenshots
+
+In `screenshots/`. Taken on the iPhone 18 Pro Max simulator (6.9-inch size, the one Apple requires; it scales them down for smaller iPhones). Light mode, 9:41 on the clock.

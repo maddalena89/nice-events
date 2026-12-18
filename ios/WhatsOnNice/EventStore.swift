@@ -1,0 +1,276 @@
+import Foundation
+import Observation
+
+enum DateFilter: Hashable {
+    case today, tomorrow, weekend, next30, any
+    case day(String)
+
+    static let chips: [DateFilter] = [.today, .tomorrow, .weekend, .next30, .any]
+
+    var title: String {
+        switch self {
+        case .today: "Today"
+        case .tomorrow: "Tomorrow"
+        case .weekend: "Weekend"
+        case .next30: "30 days"
+        case .any: "Any date"
+        case .day(let d): Day.label(d)
+        }
+    }
+
+    var range: ClosedRange<String> {
+        let t = Day.today
+        switch self {
+        case .today: return t...t
+        case .tomorrow: let d = Day.offset(1); return d...d
+        case .weekend: return Day.weekend
+        case .next30: return t...Day.offset(30)
+        case .any: return t...String("9999-12-31")
+        case .day(let d): return d...d
+        }
+    }
+}
+
+struct DaySection: Identifiable {
+    let day: String
+    let events: [Event]
+    var id: String { day }
+}
+
+/// Everything the app knows: the feed, the filters (same defaults as the site:
+/// Nice ticked, next 30 days) and the saved events.
+@MainActor
+@Observable
+final class EventStore {
+    static let feedURL = URL(string: "https://whatsonnice.com/events.json")!
+
+    private(set) var events: [Event] = []
+    private(set) var generated: Date?
+    private(set) var isLoading = false
+    private(set) var loadError: String?
+    private var searchKeys: [String: String] = [:]
+    /// Towns with anything on in the next 30 days; the town reel only stops on these.
+    private(set) var busyTowns: Set<String> = []
+    /// Forecast mark per day ("sun", "rain"…) for the day headings.
+    private(set) var weather: [String: String] = Weather.cached
+
+    // Filters
+    var dateFilter: DateFilter = .next30
+    var towns: Set<String> = ["Nice"]
+    var category: String? = nil
+    var freeOnly = false
+    var query = ""
+
+    /// "Add an event" sheet, opened from wherever the + lives.
+    var showAdd = false
+
+    // Navigation, so any screen can send you back to the list.
+    enum Tab: Hashable { case feed, map, saved, more }
+    var tab: Tab = .feed
+    var feedPath: [Event] = []
+    /// Bumped to ask every open sheet to close.
+    private(set) var closeSheets = 0
+
+    /// From an event page: every event in that category, on the list.
+    /// Keeps the chosen towns; the date goes back to the default 30 days so
+    /// "all the talks" isn't just today's two.
+    func showCategory(_ key: String) {
+        category = key
+        query = ""
+        freeOnly = false
+        dateFilter = .next30
+        feedPath = []
+        closeSheets += 1
+        tab = .feed
+    }
+
+    private var pendingSlug: String?
+
+    /// From a notification: open that event's page on the list tab.
+    func open(slug: String) {
+        guard let e = events.first(where: { $0.slug == slug }) ?? saved.first(where: { $0.slug == slug }) else {
+            // Tapped while the app was closed: the listings aren't in yet.
+            // `apply` opens it when they are.
+            pendingSlug = slug
+            return
+        }
+        pendingSlug = nil
+        closeSheets += 1
+        tab = .feed
+        feedPath = [e]
+    }
+
+    // Saved events are stored whole, so they survive the event leaving the feed.
+    private(set) var saved: [Event] = []
+    /// Bumped when a calendar add finishes, so "Saved · in Calendar" redraws.
+    private(set) var calendarVersion = 0
+
+    func isInCalendar(_ e: Event) -> Bool {
+        _ = calendarVersion
+        return CalendarSync.isInCalendar(e)
+    }
+
+    init() {
+        saved = Self.readSaved()
+        // Read the stored listings off the main thread, so the first screen
+        // appears at once instead of waiting on a 1.3 MB file.
+        Task {
+            let file = Self.cacheFile
+            let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: file) }.value
+            if let data, events.isEmpty { apply(data) }
+        }
+    }
+
+    // MARK: loading
+
+    private static var cacheFile: URL { FeedCache.file }
+
+    func refresh() async {
+        isLoading = true
+        // Not in the newest listings either: it's gone, so stop waiting for it.
+        defer { isLoading = false; pendingSlug = nil }
+        Task { if let w = await Weather.fetch() { weather = w } }
+        do {
+            var req = URLRequest(url: Self.feedURL)
+            req.cachePolicy = .reloadRevalidatingCacheData
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            if apply(data) {
+                try? data.write(to: Self.cacheFile, options: .atomic)
+                loadError = nil
+                await Notifications.planWeekend(from: events)
+            }
+        } catch {
+            // Offline is normal on a phone: keep showing the cached feed.
+            loadError = events.isEmpty ? "Couldn't load events. Check your connection and pull to retry." : nil
+        }
+    }
+
+    @discardableResult
+    private func apply(_ data: Data) -> Bool {
+        guard let feed = try? JSONDecoder().decode(Feed.self, from: data) else { return false }
+        events = feed.events
+        generated = ISO8601DateFormatter().date(from: feed.generated)
+        searchKeys = Dictionary(feed.events.map { ($0.id, $0.searchText) }, uniquingKeysWith: { a, _ in a })
+        let t = Day.today, horizon = Day.offset(30)
+        busyTowns = Set(feed.events.filter { $0.lastDay >= t && $0.start <= horizon }.map(\.town))
+        if let slug = pendingSlug { open(slug: slug) }
+        return true
+    }
+
+    // MARK: towns
+
+    /// Top five towns by upcoming events, then every other town A–Z (the site's order).
+    var townOptions: (top: [String], rest: [String]) {
+        let today = Day.today
+        var counts: [String: Int] = [:]
+        for e in events where e.lastDay >= today { counts[e.town, default: 0] += 1 }
+        let byCount = counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map(\.key)
+        let top = Array(byCount.prefix(5))
+        let rest = byCount.dropFirst(5).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (top, rest)
+    }
+
+    var townSummary: String {
+        switch towns.count {
+        case 0: "All towns"
+        case 1: towns.first!
+        default: "\(towns.sorted().first!) +\(towns.count - 1)"
+        }
+    }
+
+    var activeFilterCount: Int { (category == nil ? 0 : 1) + (freeOnly ? 1 : 0) }
+
+    func resetFilters() {
+        dateFilter = .next30
+        towns = ["Nice"]
+        category = nil
+        freeOnly = false
+        query = ""
+    }
+
+    // MARK: what to show
+
+    var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func matches(_ e: Event) -> Bool {
+        if let c = category, !e.tags.contains(c) { return false }
+        if freeOnly, e.free != true { return false }
+        if isSearching {
+            // Search deliberately ignores town and date: the page opens on
+            // Nice + 30 days, and a scoped search looked broken.
+            let words = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .init(identifier: "fr_FR"))
+                .split(separator: " ")
+            let hay = searchKeys[e.id] ?? e.searchText
+            return words.allSatisfy { hay.contains($0) }
+        }
+        if !towns.isEmpty, !towns.contains(e.town) { return false }
+        return true
+    }
+
+    private var window: ClosedRange<String> { isSearching ? DateFilter.any.range : dateFilter.range }
+
+    /// One-off and short events, grouped under the day they appear on.
+    var sections: [DaySection] {
+        let w = window
+        var byDay: [String: [Event]] = [:]
+        for e in events where !e.isLongRun && matches(e) {
+            guard e.lastDay >= w.lowerBound else { continue }
+            let shown = max(e.start, w.lowerBound)
+            guard shown <= w.upperBound else { continue }
+            byDay[shown, default: []].append(e)
+        }
+        return byDay.keys.sorted().map { day in
+            DaySection(day: day, events: byDay[day]!.sorted {
+                ($0.time ?? "99", $0.title) < ($1.time ?? "99", $1.title)
+            })
+        }
+    }
+
+    /// Exhibitions, seasons and anything else on for 5+ days.
+    var runningNow: [Event] {
+        let w = window
+        return events.filter { $0.isLongRun && matches($0) && $0.start <= w.upperBound && $0.lastDay >= w.lowerBound }
+            .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
+    }
+
+    var visibleCount: Int { sections.reduce(0) { $0 + $1.events.count } }
+
+    // MARK: saved
+
+    private static let savedKey = "saved.events.v1"
+
+    func isSaved(_ e: Event) -> Bool { saved.contains { $0.id == e.id } }
+
+    func toggleSaved(_ e: Event) {
+        if let i = saved.firstIndex(where: { $0.id == e.id }) {
+            saved.remove(at: i)
+            Notifications.cancelReminder(for: e)
+            CalendarSync.remove(e)
+        } else {
+            saved.append(e)
+            // One tap: into the calendar with an alert. Only if that's off or
+            // refused does the app schedule its own reminder (never both).
+            Task {
+                if await !CalendarSync.add(e) { await Notifications.scheduleReminder(for: e) }
+                calendarVersion += 1
+            }
+        }
+        persistSaved()
+    }
+
+    /// Saved events still to come, soonest first; past ones drop off.
+    var upcomingSaved: [Event] {
+        let t = Day.today
+        return saved.filter { $0.lastDay >= t }.sorted { ($0.start, $0.time ?? "99") < ($1.start, $1.time ?? "99") }
+    }
+
+    private func persistSaved() {
+        if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.savedKey) }
+    }
+
+    private static func readSaved() -> [Event] {
+        guard let data = UserDefaults.standard.data(forKey: savedKey) else { return [] }
+        return (try? JSONDecoder().decode([Event].self, from: data)) ?? []
+    }
+}
