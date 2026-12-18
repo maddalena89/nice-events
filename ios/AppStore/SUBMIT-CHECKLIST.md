@@ -1,4 +1,4 @@
-# Submitting What's on in Nice to the App Store
+# Submitting What's On: Nice & Nearby to the App Store
 
 Updated 18 December 2026. The new developer account is active and set in the project.
 
@@ -24,12 +24,10 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 
 ## Uploading (about 20 minutes)
 
-1. **Check the app in the simulator**, every screen.
-2. **Make the signed release build.** This registers `com.whatsonnice.app` on your account and creates your signing certificates, so it needs your go-ahead.
-3. **App Store Connect** (appstoreconnect.apple.com) **→ Apps → + → New App:**
-   - Platform iOS, name "What's on in Nice", language English (UK), bundle ID `com.whatsonnice.app`, SKU `whatsonnice-ios-1`.
-   - If the name is taken, try "What's on in Nice – Events".
-4. **I upload the build** from Xcode. It takes Apple 10–30 minutes to process it.
+1. ~~Check the app in the simulator~~ Done 18 December.
+2. ~~Make the signed release build~~ Done 18 December: version 1.0, build 1, in `build/export/` on this Mac.
+3. ~~Create the app page in App Store Connect~~ Done 18 December: "What's On: Nice & Nearby". Apple's automatic check of the build passed.
+4. ~~Upload the build~~ Done 18 December, 20:31: version 1.0 (1). Apple processes it for 10–30 minutes and emails when it is ready or if something is wrong.
 5. **Fill in the page** by pasting from `store-listing.md`, and drag in the 5 screenshots.
 6. **App Privacy:** answer as in `store-listing.md`.
 7. **Choose the build, press "Add for Review", then "Submit".** ← the last step

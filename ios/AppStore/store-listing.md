@@ -1,4 +1,4 @@
-# App Store listing: What's on in Nice
+# App Store listing: What's On: Nice & Nearby
 
 Everything to paste into App Store Connect. Character limits are Apple's.
 
@@ -6,8 +6,8 @@ Everything to paste into App Store Connect. Character limits are Apple's.
 
 | Field | Text | Limit |
 |---|---|---|
-| Name | What's on in Nice | 30 (17 used) |
-| Subtitle | Events in Nice & the 06 | 30 (23 used) |
+| Name | What's On: Nice & Nearby | 30 (24 used) |
+| Subtitle | Events on the Côte d'Azur | 30 (25 used) |
 | Category | Lifestyle (second: Entertainment) | |
 | Price | Free | |
 | Age rating | 4+ (answer "None" to every question) | |
@@ -26,7 +26,7 @@ Concerts, exhibitions, tango, markets and nights out across Nice and the Alpes-M
 
 Everything on in Nice and the Alpes-Maritimes, in one list.
 
-Every night, What's on in Nice gathers events from venues, museums, theatres, the city and local organisers, so you don't have to check twenty websites. Concerts, exhibitions, stage shows, tango and dance, guided visits, markets and brocantes, talks, sport, and nights out.
+Every night, What's On gathers events from venues, museums, theatres, the city and local organisers, so you don't have to check twenty websites. Concerts, exhibitions, stage shows, tango and dance, guided visits, markets and brocantes, talks, sport, and nights out.
 
 FIND SOMETHING TO DO
 • Today, tomorrow, this weekend or the next 30 days
@@ -53,9 +53,9 @@ Made in Nice. Also at whatsonnice.com.
 
 ## Keywords (100, commas, no spaces after commas)
 
-agenda,sortir,que faire,concerts,expositions,cote d azur,alpes-maritimes,tango,weekend,antibes
+agenda,sortir,que faire,concerts,expositions,alpes-maritimes,tango,weekend,antibes,cannes,menton
 
-(94 characters. "Nice" and "events" are left out because they're already in the name and subtitle, which Apple searches too.)
+(96 characters. "Nice", "events" and "Côte d'Azur" are left out because they're already in the name and subtitle, which Apple searches too.)
 
 ## What's new in this version
 
