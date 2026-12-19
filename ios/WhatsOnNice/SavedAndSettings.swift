@@ -30,6 +30,7 @@ struct SettingsScreen: View {
     @AppStorage(Notifications.remindersKey) private var reminders = true
     @AppStorage(Notifications.weekendKey) private var weekend = false
     @AppStorage(CalendarSync.key) private var calendarSync = true
+    @AppStorage(HomeTown.key) private var home = "Nice"
     @State private var status: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
@@ -64,6 +65,18 @@ struct SettingsScreen: View {
                 }
 
                 Section {
+                    Picker("My town", selection: $home) {
+                        Text("The whole coast").tag("")
+                        let t = store.townOptions
+                        ForEach(t.top.contains(home) || t.rest.contains(home) || home.isEmpty ? t.top : [home] + t.top, id: \.self) { Text($0).tag($0) }
+                        ForEach(t.rest, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.navigationLink)
+                } footer: {
+                    Text("The list opens here, and the Friday note is about this town.")
+                }
+
+                Section {
                     Toggle("Saving adds to my Calendar", isOn: $calendarSync)
                 } footer: {
                     Text("One tap on the heart puts the event in your calendar with an alert 2 hours before. For an exhibition, it adds the last day. Unsave it and it comes out again.")
@@ -78,11 +91,12 @@ struct SettingsScreen: View {
                     Text(status == .denied
                          ? "Notifications are off for this app in the iPhone's Settings."
                          : calendarSync
-                            ? "Your calendar already alerts you for saved events; this reminder is only used when an event couldn't go into the calendar. The Friday note lists what's on in Nice that weekend."
-                            : "Reminders come 2 hours before (or at 9:00 on the day for all-day events). The Friday note lists what's on in Nice that weekend.")
+                            ? "Your calendar already alerts you for saved events; this reminder is only used when an event couldn't go into the calendar. The Friday note lists what's on in your town that weekend."
+                            : "Reminders come 2 hours before (or at 9:00 on the day for all-day events). The Friday note lists what's on in your town that weekend.")
                 }
 
                 Section("What's on in Nice") {
+                    Button("Show the introduction again") { store.showWelcome = true }
                     Link("Open whatsonnice.com", destination: URL(string: "https://whatsonnice.com")!)
                     Link("Privacy", destination: URL(string: "https://whatsonnice.com/privacy.html")!)
                 }
@@ -104,6 +118,10 @@ struct SettingsScreen: View {
                     else { Notifications.cancelAllReminders(store.saved) }
                     status = await Notifications.status()
                 }
+            }
+            .onChange(of: home) { _, town in
+                store.setHome(town.isEmpty ? nil : town)
+                Task { await Notifications.planWeekend(from: store.events) }
             }
             .onChange(of: weekend) { _, on in
                 Task {

@@ -73,7 +73,7 @@ enum Notifications {
     // MARK: Friday "this weekend" note
 
     /// Plans (or replaces) one notification for the coming Friday at 10:00,
-    /// built from the weekend's listings in Nice. Re-run whenever the feed
+    /// built from the weekend's listings in the reader's town. Re-run whenever the feed
     /// changes, so it always reflects the latest data the phone has.
     static func planWeekend(from events: [Event]) async {
         center.removePendingNotificationRequests(withIdentifiers: [weekendID])
@@ -82,13 +82,11 @@ enum Notifications {
 
         let fri = Day.string(friday)
         let sat = Day.offset(1, from: fri), sun = Day.offset(2, from: fri)
-        let picks = events.filter { e in
-            e.town == "Nice" && !e.isLongRun && e.start >= sat && e.start <= sun
-        }
+        let picks = weekendPicks(from: events, days: sat...sun)
         guard !picks.isEmpty else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "This weekend in Nice"
+        content.title = weekendTitle
         content.body = digestBody(picks)
         content.sound = .default
         let parts = Day.calendar.dateComponents(in: Day.zone, from: friday)
@@ -97,6 +95,15 @@ enum Notifications {
                                          day: parts.day, hour: 10, minute: 0),
             repeats: false)
         try? await center.add(UNNotificationRequest(identifier: weekendID, content: content, trigger: trigger))
+    }
+
+    static var weekendTitle: String {
+        HomeTown.name.isEmpty ? "This weekend on the coast" : "This weekend in \(HomeTown.name)"
+    }
+
+    static func weekendPicks(from events: [Event], days: ClosedRange<String>) -> [Event] {
+        let towns = HomeTown.selection
+        return events.filter { HomeTown.matches($0, towns) && !$0.isLongRun && days.contains($0.start) }
     }
 
     /// "42 things on, including Jazz at X (Sat 21:00), a brocante in Y and Z."
@@ -113,7 +120,8 @@ enum Notifications {
             return "\(e.title) (\(day)\(e.time.map { " \($0)" } ?? ""))"
         }
         let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.first ?? ""
-        return "\(events.count) things on, including \(list)."
+        let total = events.count == 1 ? "1 thing on" : "\(events.count) things on"
+        return total + (events.count > chosen.count ? ", including " : ": ") + list + "."
     }
 
     private static func nextFriday10() -> Date? {

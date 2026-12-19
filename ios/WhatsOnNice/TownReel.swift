@@ -21,12 +21,18 @@ struct TownReel: View {
     let tracking: CGFloat
     /// Width available for the town on the heading's second line.
     let room: CGFloat
+    var color: Color = Theme.accent
+    /// A fixed window width (the welcome screen's white box) instead of hugging the name.
+    var fill: CGFloat? = nil
+    /// Spins once by itself when the listings arrive, to show that it moves.
+    var attract = false
 
     @State private var pos: Double = 0          // continuous slot index
     @State private var dragStart: Double?
     @State private var moved: CGFloat = 0
     @State private var spin: Task<Void, Never>?
     @State private var landed = 0
+    @State private var attracted = false
 
     /// Only towns with something on in the next 30 days: a reel that stops on
     /// an empty list is a broken game. Falls back to all of them before the
@@ -56,13 +62,21 @@ struct TownReel: View {
                     .offset(y: (CGFloat(k) - CGFloat(pos)) * lineH)
             }
         }
-        .frame(width: w, height: windowH, alignment: .topLeading)
+        .frame(width: fill ?? w, height: windowH, alignment: .topLeading)
         .clipped()
         .contentShape(Rectangle())
         .highPriorityGesture(drag)   // wins over the page scrolling
         .sensoryFeedback(.selection, trigger: slot)
         .sensoryFeedback(.impact(weight: .medium), trigger: landed)
         .onAppear(perform: syncFromStore)
+        .task(id: store.busyTowns.isEmpty) {
+            guard attract, !attracted, !store.busyTowns.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled, spin == nil, dragStart == nil, landed == 0 else { return }
+            attracted = true
+            syncFromStore()
+            spinTo(pos.rounded() + Double(n), seconds: 1.5)   // once round, back to the same town
+        }
         .onChange(of: store.towns) { if spin == nil && dragStart == nil { syncFromStore() } }
         .accessibilityElement()
         .accessibilityLabel(reel[slot].label)
@@ -79,10 +93,10 @@ struct TownReel: View {
     private func label(_ k: Int) -> some View {
         let name = reel[Self.wrap(k, n)].label.uppercased()
         let s = scale(Self.wrap(k, n))
-        return Text(name)
+        return Text(name + "\u{00A0}")   // keeps the last letter whole despite the tight tracking
             .font(.custom("HelveticaNeue-Bold", size: fontSize))
             .tracking(tracking)
-            .foregroundStyle(Theme.accent)
+            .foregroundStyle(color)
             .fixedSize()
             .scaleEffect(s, anchor: baselineAnchor)   // shrink towards the baseline, so it stays level with "ON IN"
             .frame(height: windowH, alignment: .bottomLeading)
@@ -99,7 +113,7 @@ struct TownReel: View {
     private func naturalWidth(_ idx: Int) -> CGFloat {
         let name = reel[idx].label.uppercased() as NSString
         let w = name.size(withAttributes: [.font: Self.measureFont]).width * fontSize / 100
-        return w + tracking * CGFloat(name.length)
+        return w + tracking * CGFloat(name.length - 1)
     }
 
     /// Long names shrink to fit the line, as on the site.

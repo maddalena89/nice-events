@@ -51,14 +51,15 @@ struct FeedScreen: View {
         let onIn = ("ON IN " as NSString).size(withAttributes: [.font: UIFont(name: "HelveticaNeue-Bold", size: size)!]).width
             + tracking * 6
         return VStack(alignment: .leading, spacing: -6) {
-            Text("WHAT'S")
+            // The no-break space: tight tracking otherwise shaves the last letter.
+            Text("WHAT'S\u{00A0}")
             HStack(alignment: .bottom, spacing: 0) {
                 Text("ON IN ")
                 if TownReel.shows(store) {
                     // Drag or tap the town: a slot machine that switches the list.
                     TownReel(fontSize: size, tracking: tracking, room: max(80, mastWidth - onIn - 2))
                 } else {
-                    Text(store.towns.count == 1 ? store.towns.first!.uppercased() : "THE 06")
+                    Text(store.towns.count == 1 ? store.towns.first!.uppercased() + "\u{00A0}" : "THE 06\u{00A0}")
                         .foregroundStyle(Theme.accent)
                         .lineLimit(1)
                         .minimumScaleFactor(0.4)
@@ -259,6 +260,8 @@ struct EventRow: View {
             Text(showDate ? Day.label(event.start) : (event.time ?? "—"))
                 .font(Theme.font(15, .bold, relativeTo: .subheadline))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .foregroundStyle(event.time == nil && !showDate ? Theme.muted : Theme.ink)
                 .frame(width: showDate ? 78 : 48, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {

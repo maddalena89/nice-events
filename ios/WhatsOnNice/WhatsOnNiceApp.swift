@@ -63,10 +63,36 @@ struct WhatsOnNiceApp: App {
 
 struct RootView: View {
     @Environment(EventStore.self) private var store
+    @AppStorage(Welcome.seenKey) private var seen = false
+    @State private var finished = false
+
+    private var firstTime: Bool {
+        #if DEBUG
+        if let p = ScreenshotMode.welcomePage { return p >= 0 }
+        #endif
+        return !seen
+    }
+
+    private var welcome: some View {
+        #if DEBUG
+        WelcomeScreen(done: finishWelcome, page: max(0, ScreenshotMode.welcomePage ?? 0))
+        #else
+        WelcomeScreen(done: finishWelcome)
+        #endif
+    }
 
     var body: some View {
+        // The introduction replaces the tabs rather than covering them, so it
+        // is the first thing drawn and the list never flashes behind it.
+        ZStack {
+            if firstTime && !finished { welcome.transition(.move(edge: .bottom)) } else { tabs }
+        }
+        .background(Theme.paper.ignoresSafeArea())
+    }
+
+    private var tabs: some View {
         @Bindable var store = store
-        TabView(selection: $store.tab) {
+        return TabView(selection: $store.tab) {
             FeedScreen()
                 .tabItem { Label("What's on", systemImage: "list.bullet") }
                 .tag(EventStore.Tab.feed)
@@ -81,6 +107,13 @@ struct RootView: View {
                 .tag(EventStore.Tab.more)
         }
         .sheet(isPresented: $store.showAdd) { AddEventSheet() }
+        .fullScreenCover(isPresented: $store.showWelcome) { welcome }
+    }
+
+    private func finishWelcome() {
+        store.tab = .feed
+        store.showWelcome = false
+        withAnimation(.snappy(duration: 0.4)) { finished = true; seen = true }
     }
 }
 
@@ -89,6 +122,13 @@ struct RootView: View {
 /// that screen straight away, so App Store screenshots can be taken without
 /// tapping. Never compiled into the App Store build.
 enum ScreenshotMode {
+    /// nil: no `-shot`, behave normally. -1: another screen, so no welcome.
+    static var welcomePage: Int? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-shot"), i + 1 < args.count else { return nil }
+        return args[i + 1].hasPrefix("welcome") ? (Int(args[i + 1].dropFirst(7)) ?? 1) - 1 : -1
+    }
+
     @MainActor static func apply(to store: EventStore) {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-shot"), i + 1 < args.count else { return }

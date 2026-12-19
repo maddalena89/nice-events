@@ -30,7 +30,7 @@ Every night, What's On gathers events from venues, museums, theatres, the city a
 
 FIND SOMETHING TO DO
 • Today, tomorrow, this weekend or the next 30 days
-• Pick your towns: Nice, Antibes, Cannes, Menton, Vence, Grasse and more
+• Pick your town on the slot machine: Nice, Antibes, Cannes, Menton, Grasse and more. The app remembers it
 • Filter by category, or show only free events
 • Search for an artist, a venue or a town
 • Exhibitions and other long runs are kept apart under "Running now", so they don't fill the list every day
@@ -42,6 +42,7 @@ SAVE AND GO
 • Directions in Apple Maps
 • A map of everything on, with "near me"
 • Share any event with a link
+• If you like, a short note every Friday with your town's weekend
 
 ADD AN EVENT
 Know something that isn't listed? Send it in from the app. Every event is reviewed before it goes live.
@@ -81,4 +82,13 @@ Everything else: **not collected**. Saved events, calendar and location never le
 
 ## Screenshots
 
-In `screenshots/`. Taken on the iPhone 18 Pro Max simulator (6.9-inch size, the one Apple requires; it scales them down for smaller iPhones). Light mode, 9:41 on the clock.
+Upload these six from `screenshots/`, in number order (1320 x 2868, the 6.9-inch size Apple requires; it scales them down for smaller iPhones):
+
+1. `01-everything.png`
+2. `02-town.png`
+3. `03-calendar.png`
+4. `04-map.png`
+5. `05-friday.png`
+6. `06-add.png`
+
+The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the six from them.

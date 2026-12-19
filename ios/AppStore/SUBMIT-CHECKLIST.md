@@ -13,7 +13,8 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 - Apple's privacy manifest is in the app (uploads are refused without it)
 - Dates always follow Nice time, also on phones outside France
 - Calendar checked in Apple's own Calendar app: right time, one alert 2 hours before; an exhibition adds only its last day; unsaving removes it
-- Screenshots: `screenshots/`, retaken 18 December (weekend concerts, event page, map, More, add form)
+- Store images: six, in `screenshots/`, made 18 December
+- First opening: pick your town, try the heart, choose the Friday note. Replay it from More
 - Store text, keywords, review notes, privacy answers: `store-listing.md`
 - Privacy page: to-do box removed, app section added, pushed to the site
 
@@ -27,10 +28,10 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 1. ~~Check the app in the simulator~~ Done 18 December.
 2. ~~Make the signed release build~~ Done 18 December: version 1.0, build 1, in `build/export/` on this Mac.
 3. ~~Create the app page in App Store Connect~~ Done 18 December: "What's On: Nice & Nearby". Apple's automatic check of the build passed.
-4. ~~Upload the build~~ Done 18 December, 20:31: version 1.0 (1). Apple processes it for 10–30 minutes and emails when it is ready or if something is wrong.
-5. **Fill in the page** by pasting from `store-listing.md`, and drag in the 5 screenshots.
+4. ~~Upload the build~~ Done. Build 1 went up 18 December, 20:31. **Build 2, with the introduction, went up 19 December, 00:54.** Apple processes it for 10–30 minutes and emails when it is ready or if something is wrong.
+5. **Fill in the page** by pasting from `store-listing.md`, and drag in the 6 images.
 6. **App Privacy:** answer as in `store-listing.md`.
-7. **Choose the build, press "Add for Review", then "Submit".** ← the last step
+7. **Choose build 2 (it has the introduction; build 1 doesn't), press "Add for Review", then "Submit".** ← the last step
 
 Review usually takes one to three days. Apple may ask a question by message in App Store Connect; answer there.
 

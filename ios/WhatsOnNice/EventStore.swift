@@ -31,6 +31,19 @@ enum DateFilter: Hashable {
     }
 }
 
+/// The town chosen on the welcome screen or in More. Nice until then; an empty
+/// value means the whole coast.
+enum HomeTown {
+    static let key = "home.town"
+    static var name: String { UserDefaults.standard.string(forKey: key) ?? "Nice" }
+    static var selection: Set<String> { name.isEmpty ? [] : [name] }
+    /// No town ticked means every real town: an online talk isn't on the coast.
+    /// Online events are still there under "Online" in the town list.
+    static func matches(_ e: Event, _ towns: Set<String>) -> Bool {
+        towns.isEmpty ? e.town != "Online" : towns.contains(e.town)
+    }
+}
+
 struct DaySection: Identifiable {
     let day: String
     let events: [Event]
@@ -56,13 +69,15 @@ final class EventStore {
 
     // Filters
     var dateFilter: DateFilter = .next30
-    var towns: Set<String> = ["Nice"]
+    var towns: Set<String> = HomeTown.selection
     var category: String? = nil
     var freeOnly = false
     var query = ""
 
     /// "Add an event" sheet, opened from wherever the + lives.
     var showAdd = false
+    /// The introduction, replayed from More.
+    var showWelcome = false
 
     // Navigation, so any screen can send you back to the list.
     enum Tab: Hashable { case feed, map, saved, more }
@@ -171,6 +186,30 @@ final class EventStore {
         return (top, rest)
     }
 
+    /// The town the list opens on (nil: the whole coast). Remembered.
+    func setHome(_ town: String?) {
+        UserDefaults.standard.set(town ?? "", forKey: HomeTown.key)
+        towns = HomeTown.selection
+    }
+    func useHomeTown() { towns = HomeTown.selection }
+
+    /// Short events still to come in the next 30 days, soonest first, whatever
+    /// the filters say. For the welcome screen.
+    func upcoming(in town: String?) -> [Event] {
+        let t = Day.today, horizon = Day.offset(30), now = Date()
+        return events.filter { e in
+            guard !e.isLongRun, HomeTown.matches(e, town.map { [$0] } ?? []), e.start >= t, e.start <= horizon else { return false }
+            if e.start == t, e.time != nil, let s = e.startDate, s < now { return false }
+            return true
+        }
+        .sorted { ($0.start, $0.time ?? "99", $0.title) < ($1.start, $1.time ?? "99", $1.title) }
+    }
+
+    func longRuns(in town: String?) -> [Event] {
+        let t = Day.today, horizon = Day.offset(30)
+        return events.filter { $0.isLongRun && HomeTown.matches($0, town.map { [$0] } ?? []) && $0.start <= horizon && $0.lastDay >= t }
+    }
+
     var townSummary: String {
         switch towns.count {
         case 0: "All towns"
@@ -183,7 +222,7 @@ final class EventStore {
 
     func resetFilters() {
         dateFilter = .next30
-        towns = ["Nice"]
+        towns = HomeTown.selection
         category = nil
         freeOnly = false
         query = ""
@@ -204,7 +243,7 @@ final class EventStore {
             let hay = searchKeys[e.id] ?? e.searchText
             return words.allSatisfy { hay.contains($0) }
         }
-        if !towns.isEmpty, !towns.contains(e.town) { return false }
+        if !HomeTown.matches(e, towns) { return false }
         return true
     }
 
