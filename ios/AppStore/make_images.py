@@ -61,3 +61,5 @@ for name, raw, bg, fg, lines, sub in PAGES:
     img.paste(Image.new("RGB", body, "black"), (x0, y0), rounded(body, 150))
     img.paste(shot, (x0 + edge, y0 + edge), rounded(shot.size, 130))
     img.save(HERE / f"{name}.png", optimize=True)
+    (HERE / "6.3-inch").mkdir(exist_ok=True)   # the size App Store Connect requires
+    img.resize((1206, 2622), Image.LANCZOS).save(HERE / "6.3-inch" / f"{name}.png", optimize=True)

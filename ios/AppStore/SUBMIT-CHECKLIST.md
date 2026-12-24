@@ -28,10 +28,10 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 1. ~~Check the app in the simulator~~ Done 18 December.
 2. ~~Make the signed release build~~ Done 18 December: version 1.0, build 1, in `build/export/` on this Mac.
 3. ~~Create the app page in App Store Connect~~ Done 18 December: "What's On: Nice & Nearby". Apple's automatic check of the build passed.
-4. ~~Upload the build~~ Done. Build 1 went up 18 December, 20:31. **Build 2, with the introduction, went up 19 December, 00:54.** Apple processes it for 10–30 minutes and emails when it is ready or if something is wrong.
-5. **Fill in the page** by pasting from `store-listing.md`, and drag in the 6 images.
-6. **App Privacy:** answer as in `store-listing.md`.
-7. **Choose build 2 (it has the introduction; build 1 doesn't), press "Add for Review", then "Submit".** ← the last step
+4. ~~Upload the build~~ Done. Build 1 went up 18 December, 20:31. **Build 2, with the introduction, went up 19 December, 00:54.** **Build 3, with the bigger N icon, went up 24 December, 20:11.** Apple processes it for 10–30 minutes and emails when it is ready or if something is wrong.
+5. ~~Fill in the page~~ Done 24 December: texts, 6 images in two sizes, category, 13+, free, 174 countries (not mainland China), build 3 chosen.
+6. ~~Owner answers~~ Done 24 December: reviewer contact, content rights (yes, with rights), not a trader (EU Digital Services Act; look at this again before adding tips), privacy answers published.
+7. ~~Submit~~ **Submitted 24 December 2026, version 1.0 (build 3): "Waiting for Review".** It goes live by itself once Apple approves it.
 
 Review usually takes one to three days. Apple may ask a question by message in App Store Connect; answer there.
 

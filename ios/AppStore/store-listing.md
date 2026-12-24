@@ -10,9 +10,9 @@ Everything to paste into App Store Connect. Character limits are Apple's.
 | Subtitle | Events on the Côte d'Azur | 30 (25 used) |
 | Category | Lifestyle (second: Entertainment) | |
 | Price | Free | |
-| Age rating | 4+ (answer "None" to every question) | |
+| Age rating | 13+ (alcohol references and suggestive themes: "Infrequent", because a few listings are wine tastings, burlesque or adult comedies; everything else None/No) | |
 | Bundle ID | com.whatsonnice.app | |
-| SKU | whatsonnice-ios-1 | any text, never shown |
+| SKU | whatsonnice | any text, never shown |
 | Support URL | https://whatsonnice.com | |
 | Marketing URL | https://whatsonnice.com | optional |
 | Privacy Policy URL | https://whatsonnice.com/privacy.html | must be live and finished first, see checklist |
@@ -82,7 +82,7 @@ Everything else: **not collected**. Saved events, calendar and location never le
 
 ## Screenshots
 
-Upload these six from `screenshots/`, in number order (1320 x 2868, the 6.9-inch size Apple requires; it scales them down for smaller iPhones):
+Six images, in number order, in two sizes: `screenshots/6.3-inch/` (1206 x 2622, the size Apple requires) and `screenshots/` (1320 x 2868, 6.9-inch, optional, in Media Manager):
 
 1. `01-everything.png`
 2. `02-town.png`
