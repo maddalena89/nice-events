@@ -530,6 +530,20 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
     return out
 
 
+def _showtimes(members: list[dict]) -> dict:
+    """{day: [times]} when single nights being folded together start at different
+    hours. Empty when they agree, so nothing changes for most shows."""
+    out: dict[str, set] = {}
+    for m in members:
+        for d, ts in (m.get("showtimes") or {}).items():
+            out.setdefault(d, set()).update(ts)
+        if m.get("time") and (m.get("end") or m["start"]) == m["start"]:
+            out.setdefault(m["start"], set()).add(m["time"])
+    if len(out) < 2 or len({tuple(sorted(v)) for v in out.values()}) < 2:
+        return {}
+    return {d: sorted(v) for d, v in sorted(out.items())}
+
+
 def _merge_cluster(members: list[dict], start: date, end: date) -> dict:
     """One event out of an overlapping cluster: earliest entry wins the copy,
     missing fields filled from the rest, date range widened to the union."""
@@ -540,6 +554,9 @@ def _merge_cluster(members: list[dict], start: date, end: date) -> dict:
                 base[f] = m[f]
         base["free"] = bool(base.get("free") or m.get("free"))
         base["outdoor"] = bool(base.get("outdoor") or m.get("outdoor"))
+    shows = _showtimes(members)
+    if shows:
+        base["showtimes"] = shows
     base["start"] = start.isoformat()
     if end > start:
         base["end"] = end.isoformat()
@@ -1037,7 +1054,8 @@ def _event_ld(e: dict, base: str) -> dict:
     ld: dict = {
         "@type": "Event",
         "name": e.get("title", ""),
-        "startDate": _ld_datetime(e["start"], e.get("time")),
+        "startDate": _ld_datetime(e["start"], e.get("time") or
+                                  next(iter((e.get("showtimes") or {}).get(e["start"], [])), None)),
         "eventStatus": "https://schema.org/EventCancelled" if e.get("cancelled")
                        else "https://schema.org/EventScheduled",
     }
@@ -1418,6 +1436,10 @@ def _group_stage_runs(events: list[dict]) -> list[dict]:
         base["start"], base["end"], base["dates"] = dates[0], dates[-1], dates
         times = {m.get("time") for m in members if m.get("time")}
         base["time"] = times.pop() if len(times) == 1 else None
+        if not base["time"]:
+            shows = _showtimes(members)
+            if shows:
+                base["showtimes"] = shows
         out.append(base)
         used.update(id(m) for m in members)
     return [e for e in events if id(e) not in used] + out
@@ -1430,10 +1452,15 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     rows = db.upcoming(conn)
     # Remove phantom / dead listings first, before anything else looks at them.
     rows = _drop_moved(list(rows))
+    # Events the source took down: no longer listed AND their own page is gone or
+    # now gives other dates (details.py). 1 in 20 listings, December 2026.
+    pages = details.load(conn)
+    lost = details.unlisted(conn)
+    rows = [r for r in rows if r["fingerprint"] not in lost or not details.is_dead(r, pages)]
     dicts = mark_cancelled(drop_suppressed([_row_to_dict(r) for r in rows]))
     # Times that only the event's own page carries. Before any de-duplication,
     # which compares times.
-    details.apply(dicts, details.load(conn))
+    details.apply(dicts, pages)
     dicts = [d for d in dicts if not _is_self_guided_only(d)]
     dicts = drop_noise(dicts)            # jobs, fitness classes, trading webinars: noise.py
     # Cancelled events stay as their own struck-through row, and must NOT be folded

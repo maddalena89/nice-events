@@ -90,7 +90,7 @@ def test_each_page_is_read_once_and_a_failure_is_not_remembered(tmp_path):
     with db.connect(tmp_path / "e.db") as conn:
         for i, u in enumerate((ok, down)):
             conn.execute("INSERT INTO events (fingerprint,title,start,town,category,url,source,first_seen,last_seen)"
-                         " VALUES (?,?,?,?,?,?,?,?,?)", (str(i), "T", "2026-12-20", "Nice", "scene", u, "x", "n", "n"))
+                         " VALUES (?,?,?,?,?,?,?,?,?)", (str(i), "T", "2026-12-20", "Nice", "scene", u, "x", "2026-11-30T04:00:00", "2026-11-30T04:00:00"))
         web = _Web({ok: "<p>Le 20 déc. 2026 à 20:30</p>"})
         assert details.fetch_missing(conn, pages=web, today=today) == (1, 1)
         assert details.fetch_missing(conn, pages=web, today=today) == (0, 0)
@@ -99,3 +99,72 @@ def test_each_page_is_read_once_and_a_failure_is_not_remembered(tmp_path):
 
 def test_the_fetcher_can_be_built():
     details._Pages().close()      # abstract base: a missing method fails only here
+
+
+# ---- 24 December 2026 ----
+
+EXPLORE = "https://www.explorenicecotedazur.com/en/event/x/"
+
+
+def _page(line):
+    return f"<p>All dates and times</p><p>{line}</p><h2>Prices</h2>"
+
+
+def test_ordinal_dates_are_read():
+    got = details.extract_times(_page("Friday 1st of January 2027, from 5 pm."), EXPLORE)
+    assert got == {"2027-01-01": ["17:00"]}
+
+
+def test_opening_hours_are_kept_in_the_page_s_words():
+    line = "From 28/10/2026 to 18/01/2027, on Monday and Wednesday between 10 am and 5 pm. Except on December 25th."
+    assert details.extract_hours(_page(line), EXPLORE) == "On Monday and Wednesday between 10 am and 5 pm"
+    assert details.extract_hours(_page("From 01/12 to 31/12/2026, daily."), EXPLORE) is None
+
+
+def test_the_dates_a_page_states():
+    assert details.extract_days(_page("From 05/12/2026 to 10/01/2027, daily."), EXPLORE) == [["2026-12-05", "2027-01-10"]]
+    assert details.extract_days(_page("From 01/12 to 31/12/2026, daily."), EXPLORE) == [["2026-12-01", "2026-12-31"]]
+    assert details.extract_days(_page("From Monday 21 to Thursday 24 December 2026."), EXPLORE)[-1] == ["2026-12-24", "2026-12-24"]
+    assert details.extract_days(_page("Saturday 20 February 2027 from 3 pm."), EXPLORE) == [["2027-02-20", "2027-02-20"]]
+
+
+def test_each_night_keeps_its_own_hour():
+    e = {"url": "u", "start": "2027-01-15", "end": "2027-01-17"}
+    details.apply([e], {"u": {"times": {"2027-01-15": ["20:00"], "2027-01-17": ["16:00"], "2027-03-01": ["21:00"]}}})
+    assert "time" not in e
+    assert e["showtimes"] == {"2027-01-15": ["20:00"], "2027-01-17": ["16:00"]}
+
+
+def test_dead_needs_proof_from_the_page():
+    row = {"url": "u", "start": "2027-01-08", "end": None}
+    hit = {"times": {}, "gone": False, "days": []}
+    assert details.is_dead(row, {}) is False                           # never read
+    assert details.is_dead(row, {"u": hit}) is False                   # there, says nothing
+    assert details.is_dead(row, {"u": {**hit, "gone": True}}) is True
+    assert details.is_dead(row, {"u": {**hit, "days": [["2027-02-20", "2027-02-20"]]}}) is True
+    assert details.is_dead(row, {"u": {**hit, "days": [["2027-01-01", "2027-01-31"]]}}) is False
+
+
+def test_a_source_that_is_down_does_not_make_its_events_unlisted(tmp_path):
+    with db.connect(tmp_path / "e.db") as conn:
+        def add(fp, src, seen, sources=None):
+            conn.execute("INSERT INTO events (fingerprint,title,start,town,category,source,sources,first_seen,last_seen)"
+                         " VALUES (?,?,?,?,?,?,?,?,?)", (fp, fp, "2027-01-20", "Nice", "scene", src, sources or src, seen, seen))
+        add("fresh", "a", "2026-12-24T04:00:00")
+        add("old", "a", "2026-12-01T04:00:00")
+        add("shared", "a", "2026-12-01T04:00:00", "a,b")
+        add("down", "c", "2026-12-01T04:00:00")
+        assert details.unlisted(conn, date(2026, 12, 24)) == {"old"}
+
+
+class _Got:
+    def __init__(self, url, code=200):
+        self.url, self.status_code = url, code
+
+
+def test_what_counts_as_taken_down():
+    base = "https://www.explorenicecotedazur.com"
+    assert details._is_gone(_Got(EXPLORE, 404), EXPLORE)
+    assert details._is_gone(_Got(base + "/en/events/all-events/"), EXPLORE)
+    assert not details._is_gone(_Got(base + "/evenement/x/"), EXPLORE)      # same event, in French
+    assert not details._is_gone(_Got(EXPLORE), EXPLORE)

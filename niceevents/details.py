@@ -42,6 +42,9 @@ BUDGET = 200
 #: A page that showed no time is looked at again after this long; organisers
 #: often publish the hour late.
 RETRY_DAYS = 10
+#: Missing from its source's listing for longer than this: worth asking whether
+#: the event still exists.
+UNLISTED_DAYS = 3
 #: A known time is checked once more when its event is this close.
 RECHECK_WITHIN, RECHECK_AFTER = 4, 7
 #: One host failing this many times in a row is left alone until tomorrow.
@@ -57,7 +60,8 @@ _MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
 #: "8 décembre 2026 à 20h30", "21 janv. 2027 à 20:30"
 _FR = re.compile(rf"\b(\d{{1,2}})(?:er)?\s+({_MONTH})\.?\s+(20\d\d)\s+a\s+(\d{{1,2}})\s*[h:]\s*(\d{{2}})?(?!\d)")
 #: "5 December 2026, from 7.30 pm", "... between 10 am and 6 pm", "... at 2 pm"
-_EN = re.compile(rf"\b(\d{{1,2}})\s+({_MONTH})\s+(20\d\d)\s*,?\s*(?:from|at|between)\s+"
+#: ... and "friday 1st of january 2027, from 5 pm", which the first version missed.
+_EN = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH})\s+(20\d\d)\s*,?\s*(?:from|at|between)\s+"
                  r"(noon|\d{1,2})(?:[.:](\d{2}))?\s*(am|pm|a\.m\.?|p\.m\.?)?")
 #: One plain start time in a description, for a one-day event.
 _DESC = re.compile(r"\b(?:starting at|starts at|begins at|from|at)\s+(\d{1,2})(?:[.:](\d{2}))?\s*(am|pm|a\.m\.?|p\.m\.?)")
@@ -65,6 +69,12 @@ _ANY_CLOCK = re.compile(r"\b\d{1,2}(?:[.:]\d{2})?\s*(?:am\b|pm\b|a\.m|p\.m)|\b\d
 _PANDA = re.compile(r"(?:\U0001F557|ouverture des portes\s*:)\D{0,25}(\d{1,2})\s*h\s*(\d{2})?")
 _VISITORS = re.compile(r"horaires visiteurs\s+(\d{1,2})\s*h\s*(\d{2})?")
 _LD = re.compile(r'<script[^>]+type="?application/ld\+json"?[^>]*>(.*?)</script>', re.S | re.I)
+
+#: The dates a page states, with or without a time: "20 february 2027", and the
+#: numeric ranges "from 05/12/2026 to 10/01/2027" / "from 01/12 to 31/12/2026".
+_DATE = re.compile(rf"\b(\d{{1,2}})(?:st|nd|rd|th|er)?\s+(?:of\s+)?({_MONTH})\.?\s+(20\d\d)")
+_SPAN = re.compile(r"\bfrom (\d{1,2})/(\d{1,2})(?:/(20\d\d))? to (\d{1,2})/(\d{1,2})/(20\d\d)")
+_SPAN_WORDS = re.compile(rf"\bfrom [a-z]+ (\d{{1,2}})(?:\s+({_MONTH}))? to [a-z]+ (\d{{1,2}})\s+({_MONTH})\s+(20\d\d)")
 
 ANY = "*"        # a page about one date only: the time holds whatever the date
 
@@ -175,6 +185,55 @@ def extract_times(html: str, url: str) -> dict[str, list[str]]:
     return {k: sorted(v) for k, v in found.items()}
 
 
+def _dates_block(html: str) -> str:
+    """Explore Nice's "All dates and times" paragraph, as printed."""
+    body = re.sub(r"<(script|style)\b.*?</\1>", " ", html, flags=re.S | re.I)
+    t = re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", " ", body)))
+    m = re.search(r"All dates and times (.*?)(?: Prices | Pricing | Extra information| Free download| Download "
+                  r"| Access map| Related to this event| Accessibility| FAQ |$)", t, re.S)
+    return m[1].strip()[:900] if m else ""
+
+
+def extract_hours(html: str, url: str) -> Optional[str]:
+    """Opening hours in the page's own words, for something open over many days.
+    "On Tuesday between 9.30 am and 12 pm" cannot be squeezed into one time."""
+    if "explorenice" not in urlsplit(url).netloc.lower():
+        return None
+    b = _dates_block(html)
+    b = re.sub(r"^From (?:(?! on | between | at ).){3,60}20\d\d,?\s*", "", b)
+    b = re.split(r"\s*(?:Except(?:ional closure\(s\))?|Subject to)\b", b, flags=re.I)[0].strip(" .,")
+    if not _ANY_CLOCK.search(b.lower()):
+        return None
+    if len(b) > 200:                                  # whole sentences only
+        b = b[:200].rpartition(". ")[0]
+    return (b[0].upper() + b[1:]) if len(b) > 5 else None
+
+
+def extract_days(html: str, url: str) -> list[list[str]]:
+    """[[first, last], ...] for every date or range the page states."""
+    if "explorenice" not in urlsplit(url).netloc.lower():
+        return []
+    t = strip_accents(_dates_block(html)).lower()
+    out: set[tuple[str, str]] = set()
+
+    def put(y1, m1, d1, y2, m2, d2):
+        try:
+            a, b = date(int(y1), int(m1), int(d1)), date(int(y2), int(m2), int(d2))
+        except ValueError:
+            return
+        if a > b:
+            a = a.replace(year=a.year - 1)
+        out.add((a.isoformat(), b.isoformat()))
+
+    for m in _SPAN.finditer(t):
+        put(m[3] or m[6], m[2], m[1], m[6], m[5], m[4])
+    for m in _SPAN_WORDS.finditer(t):
+        put(m[5], _MONTHS[m[2] or m[4]], m[1], m[5], _MONTHS[m[4]], m[3])
+    for m in _DATE.finditer(t):
+        put(m[3], _MONTHS[m[2]], m[1], m[3], _MONTHS[m[2]], m[1])
+    return [list(x) for x in sorted(out)]
+
+
 #: A source whose own page could not say is not asked again here: these are the
 #: ones where the page is known to carry times.
 HOSTS = ("eventbrite.", "theatres.nice.fr", "anthea-antibes.fr", "panda-events.com",
@@ -188,11 +247,36 @@ class _Pages(HttpScraper):
     def fetch(self):                                 # not a listing source
         return iter(())
 
+    def get(self, url, **kw):
+        """Like HttpScraper.get, but a 404 is an answer here, not a failure: it
+        says the event was taken down."""
+        gap = time.monotonic() - self._last
+        if gap < self.delay:
+            time.sleep(self.delay - gap)
+        try:
+            r = self.client.get(url, **kw)
+        except Exception as e:
+            log.warning("details: %s -> %s", url, e)
+            return None
+        finally:
+            self._last = time.monotonic()
+        return r if r.status_code < 400 or r.status_code in (404, 410) else None
+
+
+def _is_gone(r, url: str) -> bool:
+    if getattr(r, "status_code", 200) in (404, 410):
+        return True
+    # A removed Explore Nice event lands on the general agenda, not on a 404.
+    # (/evenement/... is the same event in French, which is fine.)
+    here, asked = urlsplit(str(r.url)).path.rstrip("/"), urlsplit(url).path.rstrip("/")
+    return here != asked and "explorenice" in url and not re.search(r"/(event|evenement)/", here + "/")
+
 
 def load(conn) -> dict[str, dict]:
     try:
-        return {r["url"]: {"times": json.loads(r["times"] or "{}"), "venue": r["venue"], "seen_on": r["seen_on"]}
-                for r in conn.execute("SELECT url, times, venue, seen_on FROM event_details")}
+        return {r["url"]: {"times": json.loads(r["times"] or "{}"), "venue": r["venue"], "seen_on": r["seen_on"],
+                           "hours": r["hours"], "days": json.loads(r["days"] or "[]"), "gone": bool(r["gone"])}
+                for r in conn.execute("SELECT * FROM event_details")}
     except Exception as e:                           # an older database: no table yet
         log.warning("details: no cache (%s)", e)
         return {}
@@ -203,10 +287,50 @@ def _due(row, cache: dict, today: date) -> bool:
     if hit is None:
         return True
     age = (today - date.fromisoformat(hit["seen_on"])).days
-    if not hit["times"]:
+    # A page about a repeating event moves on to its next date, so a time for some
+    # OTHER day is as good as none.
+    if ANY not in hit["times"] and row["start"] not in hit["times"]:
         return age >= RETRY_DAYS
     soon = row["start"] <= (today + timedelta(days=RECHECK_WITHIN)).isoformat()
     return soon and age >= RECHECK_AFTER
+
+
+def unlisted(conn, today: Optional[date] = None) -> set[str]:
+    """Fingerprints their one and only source has stopped listing.
+
+    Measured against that source's own latest sighting, not today's date, so a
+    source that cannot be read this week does not make all its events look dead.
+    This alone proves nothing (a listing can be cut short); it only says which
+    events are worth asking about on their own page."""
+    today = today or date.today()
+    rows = conn.execute(
+        "SELECT fingerprint, source, sources, last_seen FROM events "
+        "WHERE submitted_by IS NULL AND COALESCE(end, start) >= ?", (today.isoformat(),)).fetchall()
+    latest: dict[str, str] = {}
+    for r in rows:
+        latest[r["source"]] = max(latest.get(r["source"], ""), r["last_seen"][:10])
+    out = set()
+    for r in rows:
+        if {s for s in (r["sources"] or r["source"]).split(",") if s} != {r["source"]}:
+            continue
+        cut = (date.fromisoformat(latest[r["source"]]) - timedelta(days=UNLISTED_DAYS)).isoformat()
+        if r["last_seen"][:10] < cut:
+            out.add(r["fingerprint"])
+    return out
+
+
+def is_dead(row, cache: dict) -> bool:
+    """Call only for an event that is already `unlisted`. Dead when its own page is
+    gone, or now states other dates and not this one. Hidden at build, never
+    deleted: if the page comes back, so does the event."""
+    hit = cache.get(row["url"] or "")
+    if not hit:
+        return False
+    if hit["gone"]:
+        return True
+    if not hit["days"] or row["end"]:
+        return False
+    return not any(a <= row["start"] <= b for a, b in hit["days"])
 
 
 def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] = None) -> tuple[int, int]:
@@ -220,6 +344,18 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
         # run has opening hours, not a start.
         "ORDER BY (end IS NOT NULL), start", (today.isoformat(),)).fetchall()
     todo, seen = [], set()
+    # Events their source no longer lists: is the page still there?
+    lost = unlisted(conn, today)
+    for r in conn.execute("SELECT fingerprint, url, start FROM events WHERE url LIKE 'http%' "
+                          "AND COALESCE(end, start) >= ? ORDER BY start", (today.isoformat(),)).fetchall():
+        if r["fingerprint"] not in lost or r["url"] in seen or len(todo) >= budget // 2:
+            continue
+        if not any(h in urlsplit(r["url"]).netloc for h in HOSTS):
+            continue
+        hit = cache.get(r["url"])
+        if hit is None or (today - date.fromisoformat(hit["seen_on"])).days >= RETRY_DAYS:
+            seen.add(r["url"])
+            todo.append(r["url"])
     for r in rows:
         if r["url"] in seen or not any(h in urlsplit(r["url"]).netloc for h in HOSTS):
             continue
@@ -241,15 +377,16 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
                 continue
             bad[host] = 0
             read += 1
-            # A removed Explore Nice event lands on a general page, not a 404.
-            gone = urlsplit(str(r.url)).path.rstrip("/") != urlsplit(url).path.rstrip("/") and "/event" not in str(r.url)
+            gone = _is_gone(r, url)
             times = {} if gone else extract_times(r.text, url)
             venue = None
             if "explorenice" in host and not gone:
                 venue = _explore_venue(r.text)
             hits += bool(times)
-            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on) VALUES (?,?,?,?)",
-                         (url, json.dumps(times), venue, today.isoformat()))
+            hours, days = (None, []) if gone else (extract_hours(r.text, url), extract_days(r.text, url))
+            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on, hours, days, gone) "
+                         "VALUES (?,?,?,?,?,?,?)",
+                         (url, json.dumps(times), venue, today.isoformat(), hours, json.dumps(days), int(gone)))
             if read % 25 == 0:
                 conn.commit()
     except Exception as e:
@@ -296,6 +433,13 @@ def apply(events: list[dict], cache: dict[str, dict]) -> int:
             # A run printed at one hour throughout has that hour; a mix has none.
             hours = {t for d, ts in times.items() if d != ANY and start <= d <= end for t in ts}
             got = [hours.pop()] if len(hours) == 1 else []
+            if not got:
+                # 20:30 on Friday, 16:00 on Sunday: keep each night's own hour.
+                shows = {d: ts for d, ts in sorted(times.items()) if d != ANY and start <= d <= end}
+                if shows:
+                    e["showtimes"] = shows
+                elif hit.get("hours"):
+                    e["hours"] = hit["hours"]
         else:
             got = times.get(start) or times.get(ANY) or []
         if not got:

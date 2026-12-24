@@ -58,6 +58,8 @@ _WELLNESS = re.compile(
     r"sport ?sante|jofitsport|bain de son|sonotherapie")
 #: A theatre announcing next year's programme, and a gym's open days on repeat.
 _TRADE = re.compile(r"presentation de (?:la )?saison|lancement de saison|programmes sports? sante")
+#: "Fermeture" in a venue's own calendar: the days it is shut.
+_CLOSED = re.compile(r"^\W*(?:fermeture(?: annuelle| exceptionnelle)?|ferme|closed)\W*$")
 _DANCE = re.compile(r"danse|dance|tango|milonga|salsa|bachata|kizomba|swing|ballet")
 
 #: Venues that exist to teach or to train: a gym, a dance school, a dojo, a
@@ -87,6 +89,8 @@ def why(e: dict) -> Optional[str]:
         return "France Travail agenda"
     title = _fold(e.get("title"))
     text = f"{title} {_fold(e.get('note'))}"
+    if _CLOSED.search(title):
+        return "a venue's closing days"
     if _JOBS.search(text):
         return "jobs & recruiting"
     if _SPAM.search(text):

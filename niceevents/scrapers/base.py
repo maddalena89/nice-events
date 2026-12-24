@@ -165,6 +165,15 @@ class BrowserScraper(Scraper):
         self.headless = headless
         self.timeout_ms = timeout_ms
 
+    def _check(self, response, url: str) -> None:
+        """Record a refusal. Without this a site that blocks us and a site with
+        nothing on both read as "empty" on the dashboard: Resident Advisor did,
+        from its very first run."""
+        status = getattr(response, "status", None)
+        if status and status >= 400:
+            log.warning("%s: %s -> HTTP %s", self.name, url, status)
+            self.note_fetch_failure(f"HTTP {status} on {url}")
+
     def _launch_kwargs(self) -> dict:
         launch_kw: dict = {"headless": self.headless}
         proxy = _proxy()
@@ -218,7 +227,7 @@ class BrowserScraper(Scraper):
                 if gap < self.delay:
                     time.sleep(self.delay - gap)
                 try:
-                    page.goto(url, timeout=self.timeout_ms, wait_until="domcontentloaded")
+                    self._check(page.goto(url, timeout=self.timeout_ms, wait_until="domcontentloaded"), url)
                     if wait_for:
                         try:
                             page.wait_for_selector(wait_for, timeout=15000)
@@ -231,6 +240,7 @@ class BrowserScraper(Scraper):
                     return page.content()
                 except Exception as e:
                     log.warning("%s: render failed for %s -> %s", self.name, url, e)
+                    self.note_fetch_failure(f"{type(e).__name__} on {url}")
                     return None
                 finally:
                     last[0] = time.monotonic()
@@ -267,7 +277,7 @@ class BrowserScraper(Scraper):
             )
             page = ctx.new_page()
             try:
-                page.goto(url, timeout=self.timeout_ms, wait_until="domcontentloaded")
+                self._check(page.goto(url, timeout=self.timeout_ms, wait_until="domcontentloaded"), url)
                 if wait_for:
                     try:
                         page.wait_for_selector(wait_for, timeout=15000)
@@ -281,6 +291,7 @@ class BrowserScraper(Scraper):
                 return page.content()
             except Exception as e:
                 log.warning("%s: render failed for %s -> %s", self.name, url, e)
+                self.note_fetch_failure(f"{type(e).__name__} on {url}")
                 return None
             finally:
                 ctx.close()

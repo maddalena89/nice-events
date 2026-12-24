@@ -276,6 +276,13 @@ class ExploreNCA(HttpScraper):
         if not start:
             return None
         end = parse_date(m[2]) if m[2] else None
+        # "18 November 31 December 2026": only the last date carries the year. Read
+        # alone, a bare "18 November" means the NEXT one, so an exhibition open now
+        # was filed under next year. The first date borrows the year of the last.
+        if end and not re.search(r"\d{4}", m[1]):
+            same = parse_date(m[1], default_year=end.year)
+            if same:
+                start = same if same <= end else parse_date(m[1], default_year=end.year - 1) or start
         if end and end < start:
             end = None
         if (end or start) < today:

@@ -350,7 +350,7 @@ def _segments(text: str) -> list[str]:
     return [s.strip() for s in _SEGMENT.split(raw) if s and s.strip()]
 
 
-def _time_from_text(text: str) -> Optional[str]:
+def _time_from_text(text: str, title: str = "") -> Optional[str]:
     """The main event's start time, read out of a free-text description.
 
     Segments that describe a warm-up class are skipped first, then the earliest
@@ -371,7 +371,44 @@ def _time_from_text(text: str) -> Optional[str]:
             h, mi = int(m[1]), int(m[2] or 0)
             if 0 <= h <= 23 and 0 <= mi <= 59:
                 return f"{h:02d}:{mi:02d}"
-    return None
+    return _plain_time(text, title)
+
+
+#: "17h30-21h30", "20h00 - Minuit", "17h à 20h00": a range with no "de" before it.
+_PLAIN_RANGE = re.compile(r"\b(\d{1,2})\s*h\s*(\d{2})?\s*(?:[-–]|à)\s*(?:\d{1,2}\s*h\s*(?:\d{2})?|minuit)", re.I)
+_CLOCK = re.compile(r"\b(\d{1,2})\s*h\s*(\d{2})?(?![\w])", re.I)
+#: Just before a time, these make it somebody's office hours, a deadline, or the
+#: practice before the dance.
+_NOT_START = re.compile(r"avant|jusqu|r[ée]serv|\br[ée]s\b|\brens|\bt[ée]l\b|contact|appel|bureau|billetterie|portes|"
+                        r"practica|pr[àa]ctica|cours|stage|initiation|atelier|workshop", re.I)
+
+
+#: And just AFTER a range: "16h00 à 17h15 COURS TANGO  17h30 à 21h30 MILONGA".
+#: Not applied when the event itself is a class.
+_CLASS = re.compile(r"cours|stage|initiation|atelier|workshop|practica|pr[àa]ctica", re.I)
+
+
+def _plain_time(text: str, title: str = "") -> Optional[str]:
+    """The two looser shapes the organisers really use, read last and narrowly.
+
+    A plain range counts wherever nothing before it says otherwise. A lone "à
+    18h30" counts only when it is the ONLY clock time in the whole description:
+    then there is nothing else it could be confused with."""
+    flat = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text or "")))
+
+    def ok(m) -> Optional[str]:
+        before = re.split(r"[>•·]", flat[max(0, m.start() - 28):m.start()])[-1]
+        h, mi = int(m[1]), int(m[2] or 0)
+        if _NOT_START.search(before) or not (9 <= h <= 23 and mi <= 59):
+            return None
+        return f"{h:02d}:{mi:02d}"
+
+    is_class = bool(_CLASS.search(title))
+    for m in _PLAIN_RANGE.finditer(flat):
+        if ok(m) and (is_class or not _CLASS.search(flat[m.end():m.end() + 14])):
+            return ok(m)
+    clocks = list(_CLOCK.finditer(flat))
+    return ok(clocks[0]) if len(clocks) == 1 else None
 
 
 #: A price longer than this is a tariff TABLE, not a price. The Cinéma Tango
@@ -741,7 +778,7 @@ class VenueHarvest(HttpScraper):
             end=_ics_end_date(o.get("DTSTART", ""), o.get("DTEND", "")),
             # An all-day entry is not an event without a time: it is an event
             # whose time is written in words.
-            time=start_time or _time_from_text(desc),
+            time=start_time or _time_from_text(desc, str(o.get("SUMMARY") or "")),
             price=_price_from_text(desc),
             venue=venue, city=city, postcode=postcode,
             url=_clean(o.get("URL")), desc=desc[:400],

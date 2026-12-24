@@ -87,3 +87,27 @@ def test_free_milonga_has_no_price_line():
 
 def test_a_price_label_with_no_number_is_ignored():
     assert _price_from_text("TARIF :      LIEU : Arty Studio") is None
+
+
+# ---- shapes added on 24 December 2026, when 29 tango nights had no time ----
+
+def test_a_plain_range_without_de():
+    assert _time_from_text("===> MILONGA de l'Amitié : 20h00 - Minuit... avec auberge") == "20:00"
+    assert _time_from_text("HORAIRES milonga : 17h30-21h30 LIEU : Salle polyvalente") == "17:30"
+
+
+def test_the_class_or_practice_before_the_dance_is_not_the_start():
+    las_flores = "=>16h00 à 17h15 COURS TANGO (1h15) =>17h30 à 21h30 MILONGA LIEU : Salle"
+    assert _time_from_text(las_flores, 'MILONGA "Las Flores"') == "17:30"
+    casita = "===> Practica 19h-20h pour travailler ===> Milonga 20h-23h pour danser"
+    assert _time_from_text(casita, "MILONGA précédée d'une Pràctica") == "20:00"
+
+
+def test_a_workshop_starts_with_its_first_class():
+    assert _time_from_text("Samedi 10h30-12h30 - cours de balboa", "Workshop Natasha & Olivier") == "10:30"
+
+
+def test_a_lone_clock_time_counts_only_when_nothing_else_could_be_meant():
+    assert _time_from_text('A 18h30 "Conte de Noël en Tango". Un cabaret musical') == "18:30"
+    assert _time_from_text("Réservation avant 18h par mail") is None
+    assert _time_from_text("Portes à 19h, spectacle à 20h30") is None

@@ -66,7 +66,10 @@ CREATE TABLE IF NOT EXISTS event_details (
     url     TEXT PRIMARY KEY,
     times   TEXT NOT NULL,            -- {"2026-12-08": ["20:30"]}; {} = none given
     venue   TEXT,
-    seen_on TEXT NOT NULL
+    seen_on TEXT NOT NULL,
+    hours   TEXT,                     -- opening hours as printed, for long runs
+    days    TEXT,                     -- [["2026-12-05","2027-01-10"]]: dates it states
+    gone    INTEGER DEFAULT 0         -- 1 = the page was taken down
 );
 
 -- Which town pages have ever been published. A commune's page used to appear
@@ -112,6 +115,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
     for col, ddl in _MIGRATIONS:
         if col not in have:
             conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(event_details)")}
+    for col, ddl in (("hours", "TEXT"), ("days", "TEXT"), ("gone", "INTEGER DEFAULT 0")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE event_details ADD COLUMN {col} {ddl}")
 
 
 @contextmanager

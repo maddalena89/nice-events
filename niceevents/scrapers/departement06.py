@@ -84,6 +84,10 @@ class Departement06(HttpScraper):
             if not r:
                 break
             cards = HTMLParser(r.text).css(".event-item__wrap")
+            if not cards and "requires JS enabled" in r.text:
+                # Since 30 Nov 2026 the whole site answers scripts with a page
+                # that only a browser gets past. Say so instead of "nothing on".
+                self.note_fetch_failure("the site now blocks automated reading (JS/cookie check)")
             if not cards:
                 break
             any_new = False

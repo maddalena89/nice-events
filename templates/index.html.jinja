@@ -1659,7 +1659,7 @@ function exhibRow(e, i, soonCut, newCut){
   const ttl = e.url
     ? `<a class="tt" href="${esc(e.url)}" target="_blank" rel="noopener nofollow">${esc(e.title)}</a>`
     : `<span class="tt">${esc(e.title)}</span>`;
-  const desc = e.note?esc(e.note):"";
+  const desc = [e.hours || (e.showtimes ? whenLines(e)[1] : ""), e.note].filter(Boolean).map(esc).join(" · ");
   const r=document.createElement("div"); r.className="row exrow"; r.dataset.fp=e.fingerprint;
   if(e.fingerprint===HL_FP) r.classList.add("hl");
   r.innerHTML=`
@@ -1741,12 +1741,17 @@ const hay = e => e._hay || (e._hay = fold(
 // Time of day. An event with no time given cannot be promised for the evening,
 // so it drops out once a time is chosen; a run with no set time (an exhibition)
 // stays. After midnight belongs to the night before.
+// Some shows start at another hour on another day (20:30 Friday, 16:00 Sunday).
+// Those carry `showtimes`, {day: [times]}; everything else has one `time`.
+const timesOn = (e, day) => e.showtimes ? (e.showtimes[day] || []) : e.time ? [e.time] : [];
+const timeOn = (e, day) => timesOn(e, day)[0] || "";
+const nextShow = e => e.showtimes ? Object.keys(e.showtimes).find(d => d >= TODAY) || e.start : e.start;
 const TOD = {morning:[6,12], afternoon:[12,18], evening:[18,22], late:[22,30]};
 function inTod(e, tod){
   if(!tod) return true;
-  if(!e.time) return isStanding(e);
-  let h = +e.time.slice(0,2); if(h < 6) h += 24;
-  return h >= TOD[tod][0] && h < TOD[tod][1];
+  const all = e.showtimes ? Object.entries(e.showtimes).filter(([d]) => d >= TODAY).flatMap(x => x[1]) : timesOn(e, e.start);
+  if(!all.length) return isStanding(e);
+  return all.some(t => { let h = +t.slice(0,2); if(h < 6) h += 24; return h >= TOD[tod][0] && h < TOD[tod][1]; });
 }
 
 function render(){
@@ -1814,9 +1819,9 @@ function render(){
   // midnight (see feed-schema), and floating them to the top of the day pushes
   // the events someone can actually plan around off the first screen.
   const NO_TIME = "99:99";
-  const slotTime = e => (e.time && e.time !== "00:00") ? e.time : NO_TIME;
+  const slotTime = (day, e) => { const t = timeOn(e, day); return t && t !== "00:00" ? t : NO_TIME; };
   pairs.sort((a,b)=>a[0].localeCompare(b[0])||
-    slotTime(a[1]).localeCompare(slotTime(b[1]))||
+    slotTime(...a).localeCompare(slotTime(...b))||
     a[1].town.localeCompare(b[1].town,"fr")||a[1].title.localeCompare(b[1].title));
 
   const w=addDays(TODAY,7);
@@ -1871,7 +1876,8 @@ function render(){
     // dropped), shown the same way for every event, then the description. This is
     // what used to be baked inconsistently into the note text.
     const desc = e.cancelled ? esc(e.cancel_note||"Annulé") : (e.note?esc(e.note):"");
-    const tm = (!e.cancelled && e.time) ? `<span class="etime">${esc(e.time)}</span>` : "";
+    const at = e.cancelled ? "" : timesOn(e, slot).join(", ");
+    const tm = at ? `<span class="etime">${esc(at)}</span>` : "";
     // Price sits with the time, because "when and how much" is one question.
     // Suppressed on a free event: the Free pill already says it, and "Free · 0 €"
     // is worse than either alone.
@@ -1879,7 +1885,7 @@ function render(){
     const sub = [tm, pr, desc].filter(Boolean).join(" · ");
     html.push(`<div class="${cls}" data-fp="${esc(e.fingerprint)}">
       <div class="idx">${String(i).padStart(2,"0")}</div>
-      <div class="rtime">${(!e.cancelled && e.time) ? esc(e.time) : ""}</div>
+      <div class="rtime">${e.cancelled ? "" : esc(timeOn(e, slot))}</div>
       <div class="rbody">
         <div class="ttl">
           ${e.cancelled?'<span class="pill cancel">Annulé</span>':""}
@@ -2411,7 +2417,7 @@ function drawDots(){
   const features = [...places.values()].map(list => ({type: "Feature",
     geometry: {type: "Point", coordinates: [list[0].lon, list[0].lat]},
     properties: {fps: JSON.stringify(list.map(e => e.fingerprint)), sum: list.length,
-                 notime: list.every(e => !e.time), approx: list.every(e => !!e.approx)}}));
+                 notime: list.every(e => !e.time && !e.showtimes && !e.hours), approx: list.every(e => !!e.approx)}}));
   map.getSource("events").setData({type: "FeatureCollection", features});
   const off = lastShown.length - placed.length;
   $("map-note").textContent = `${placed.length} event${placed.length === 1 ? "" : "s"} ${rangeLabel}` +
@@ -2485,7 +2491,7 @@ function drawMapList(){
     if(d !== last){ last = d; html += `<div class="ml-day">${d === "runs" ? "Running now" : d === TODAY ? "Today" : fmtDay(d)}</div>`; }
     const where = [picked && e.venue === head ? "" : (e.venue || (e.approx ? "Place not given" : "")), e.town === "Nice" ? "" : e.town].filter(Boolean).join(" · ");
     const till = d === "runs" && e.end ? `Until ${fmtShort(e.end)}` : "";
-    html += `<button type="button" class="ml-ev" data-fp="${esc(e.fingerprint)}"><span class="t">${esc(e.time || "")}</span>
+    html += `<button type="button" class="ml-ev" data-fp="${esc(e.fingerprint)}"><span class="t">${esc(timeOn(e, d) || timeOn(e, nextShow(e)))}</span>
       <span><b>${e.free ? '<span class="pill free">Free</span>' : ""}${esc(e.title)}</b><span class="w">${esc([till, where].filter(Boolean).join(" · "))}</span></span></button>`;
   });
   if(list.length > LIST_MAX) html += `<div class="ml-empty">${list.length - LIST_MAX} more. Zoom in, or choose a date, to see them.</div>`;
@@ -2587,7 +2593,7 @@ function renderVenues(){
     const day = popDay(n);
     html += `<div class="vn"><button type="button" class="vn-h" data-v="${esc(v.key)}" aria-expanded="${open}">
       <b>${esc(v.name)}</b><i>${evs.length}</i>
-      <span>${townSel.size === 1 && !q ? "" : esc(v.town) + " · "}Next: ${esc(day)}${n.time ? " " + esc(n.time) : ""}, ${esc(n.title)}</span></button>${open ? venueBody(v, evs) : ""}</div>`;
+      <span>${townSel.size === 1 && !q ? "" : esc(v.town) + " · "}Next: ${esc(day)}${timeOn(n, nextShow(n)) ? " " + esc(timeOn(n, nextShow(n))) : ""}, ${esc(n.title)}</span></button>${open ? venueBody(v, evs) : ""}</div>`;
   });
   $("venues").innerHTML = `<div class="vn-top"><p>${list.length} venue${list.length === 1 ? "" : "s"}${place} with something coming up, any date. Tap one for its programme.</p>
     <div class="vn-sort" role="group" aria-label="Order"><button type="button" data-s="az" class="${vnSort === "az" ? "on" : ""}">A–Z</button><button type="button" data-s="n" class="${vnSort === "n" ? "on" : ""}">Most events</button></div></div>
@@ -2596,7 +2602,7 @@ function renderVenues(){
 function venueBody(v, evs){
   const url = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(v.name + ", " + v.town);
   return `<div class="vn-in">${evs.map(e => `<button type="button" class="ml-ev" data-fp="${esc(e.fingerprint)}">
-    <span class="t">${esc(popDay(e))}${e.time ? "<br>" + esc(e.time) : ""}</span>
+    <span class="t">${esc(popDay(e))}${timeOn(e, nextShow(e)) ? "<br>" + esc(timeOn(e, nextShow(e))) : ""}</span>
     <span><b>${e.free ? '<span class="pill free">Free</span>' : ""}${esc(e.title)}</b><span class="w">${esc(CATNAME[e.category] || e.category)}</span></span></button>`).join("")}
     <a class="vn-map" href="${esc(url)}" target="_blank" rel="noopener">Directions</a></div>`;
 }
@@ -2697,14 +2703,19 @@ const OUT_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" str
 const host = u => { try { return new URL(u).hostname.replace(/^www\./,""); } catch(_) { return "the source"; } };
 function whenLines(e){
   const time = (!e.cancelled && e.time) ? e.time : "";
-  if(!isMultiDay(e)) return [fmtDay(e.start), time || "Time not given"];
+  if(e.showtimes && !e.cancelled){
+    const days = [...new Set([...(e.dates || []), ...Object.keys(e.showtimes)])].filter(d => d >= TODAY).sort();
+    if(days.length) return [days.length === 1 ? fmtDay(days[0]) : e.start < TODAY ? `Until ${fmtDay(e.end || days[days.length-1])}` : `${fmtShort(days[0])} – ${fmtShort(days[days.length-1])}`,
+      days.map(d => (fmtShort(d) + " " + timesOn(e, d).join(" & ")).trim()).join(" · ")];
+  }
+  if(!isMultiDay(e)) return [fmtDay(e.start), time || e.hours || "Time not given"];
   if(Array.isArray(e.dates) && e.dates.length > 1){
     const left = e.dates.filter(d => d >= TODAY);
     return [`${left.length} night${left.length===1?"":"s"} left`, left.map(fmtShort).join(" · ") + (time ? " · " + time : "")];
   }
   const span = `${fmtShort(e.start)} – ${fmtShort(e.end)}`;
   if(isWeekly(e)) return [`${e.days.map(n=>DAY_NAMES[n]+"s").join(", ")}`, `${span}${time?" · "+time:""}`];
-  return [e.start < TODAY ? `Until ${fmtDay(e.end)}` : span, time ? `From ${time}` : "Any day it is on"];
+  return [e.start < TODAY ? `Until ${fmtDay(e.end)}` : span, e.hours || (time ? `From ${time}` : "Any day it is on")];
 }
 var SPLIT = null, paneFp = null;               // set below; var so render() may run first
 function openEvent(fp, push){
