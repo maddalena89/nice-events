@@ -137,3 +137,55 @@ def test_a_cancelled_recurring_date_is_pruned_when_the_title_survives(conn):
     starts = {r["start"] for r in conn.execute("SELECT start FROM events").fetchall()}
     assert d1.isoformat() not in starts             # the ghost is pruned
     assert {d2.isoformat(), d3.isoformat()} <= starts
+
+
+# ------------------------------------------------------------------ renamed
+
+def _unseen(conn, title, days=10):
+    """Make a stored row look like the source stopped listing it days ago."""
+    from datetime import datetime
+    old = (datetime.utcnow() - timedelta(days=days)).isoformat(timespec="seconds")
+    conn.execute("UPDATE events SET last_seen=? WHERE title=?", (old, title))
+
+
+def _titles(conn):
+    return {r["title"] for r in conn.execute("SELECT title FROM events")}
+
+
+def test_a_renamed_event_drops_its_old_name(conn):
+    db.upsert(conn, [_ev("Milonga Speciale Reveillon", SOON)])
+    _unseen(conn, "Milonga Speciale Reveillon")
+    now = [_ev("Jeudi Special Nouvel An", SOON)]
+    db.upsert(conn, now)
+    assert db.reconcile_titles(conn, "tango_argentin", now) == 1
+    assert _titles(conn) == {"Jeudi Special Nouvel An"}
+
+
+@pytest.mark.parametrize("current", [
+    pytest.param(dict(when=LATER), id="another date"),
+    pytest.param(dict(venue="Salle des fetes"), id="another venue"),
+    pytest.param(dict(town="Cannes"), id="another town"),
+])
+def test_an_unlisted_event_stays_without_a_replacement(conn, current):
+    db.upsert(conn, [_ev("Old name", SOON)])
+    _unseen(conn, "Old name")
+    now = [_ev("New name", **{"when": SOON, **current})]
+    db.upsert(conn, now)
+    assert db.reconcile_titles(conn, "tango_argentin", now) == 0
+
+
+def test_one_bad_read_does_not_drop_a_title(conn):
+    db.upsert(conn, [_ev("Old name", SOON)])
+    _unseen(conn, "Old name", days=1)
+    now = [_ev("New name", SOON)]
+    db.upsert(conn, now)
+    assert db.reconcile_titles(conn, "tango_argentin", now) == 0
+
+
+def test_a_renamed_event_another_source_lists_is_kept(conn):
+    db.upsert(conn, [_ev("Old name", SOON)])
+    db.upsert(conn, [_ev("Old name", SOON, source="elsewhere")])
+    _unseen(conn, "Old name")
+    now = [_ev("New name", SOON)]
+    db.upsert(conn, now)
+    assert db.reconcile_titles(conn, "tango_argentin", now) == 0

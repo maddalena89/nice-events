@@ -128,6 +128,32 @@ def test_recurrence_override_cancels_the_date_it_names():
         assert not by_date[weekly].title.upper().startswith("(ANNUL")
 
 
+def test_renamed_override_replaces_the_usual_night():
+    """31 December 2026: La Casita renamed one Thursday for New Year. The new
+    title has its own fingerprint, so the weekly milonga was listed beside it."""
+    weekly = SOON + timedelta(days=7)
+    day = 'MO TU WE TH FR SA SU'.split()[SOON.weekday()]
+    place = "LOCATION:La Casita\\, 8 Rue Gaston Charbonnier\\, 06300 Nice\\, France\n"
+    feed = (
+        "BEGIN:VCALENDAR\n"
+        "BEGIN:VEVENT\nUID:casita\n"
+        f"DTSTART;VALUE=DATE:{SOON:%Y%m%d}\nRRULE:FREQ=WEEKLY;COUNT=2;BYDAY={day}\n"
+        f"SUMMARY:MILONGA a la Casita\n{place}END:VEVENT\n"
+        "BEGIN:VEVENT\nUID:casita\n"
+        f"RECURRENCE-ID;VALUE=DATE:{SOON:%Y%m%d}\nDTSTART;VALUE=DATE:{SOON:%Y%m%d}\n"
+        f"SUMMARY:Jeudi Special Reveillon\n{place}END:VEVENT\n"
+        # another organiser's event the same night has its own UID and stays
+        "BEGIN:VEVENT\nUID:other\n"
+        f"DTSTART;VALUE=DATE:{SOON:%Y%m%d}\nSUMMARY:Practica aux Amarras\n{place}END:VEVENT\n"
+        "END:VCALENDAR\n"
+    )
+    h = VenueHarvest()
+    h.get = lambda url: type("R", (), {"text": feed})()
+    got = {(e.start, e.title) for e in h._one(FEED, "x", "ics", date.today(), set(), "Nice")}
+    assert got == {(SOON, "Jeudi Special Reveillon"), (SOON, "Practica aux Amarras"),
+                   (weekly, "MILONGA a la Casita")}
+
+
 def test_category_is_dance():
     e = _event("MILONGA de la Estacion", "35\\, avenue Malaussena - 06000 NICE")
     assert e.category == "danse"

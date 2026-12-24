@@ -432,6 +432,54 @@ def reconcile_dates(conn, source: str, events: Iterable[Event]) -> int:
     return len(dead)
 
 
+#: How long a listing must have been missing before a new title may replace it.
+_RETITLED_AFTER_DAYS = 3
+
+
+def reconcile_titles(conn, source: str, events: Iterable[Event]) -> int:
+    """Drop rows for an event the source still lists, but has since RENAMED.
+
+    The title is part of the fingerprint, so a renamed event arrives as a new row
+    and the old name stays beside it until the date passes. reconcile_dates leaves
+    it alone on purpose, because a title that vanished could be a truncated scrape.
+    Real case, December 2026: La Casita's New Year party under two names.
+
+    The extra evidence needed here is a replacement: this run returned another
+    event on the same date, in the same town, at the same venue. The old row must
+    also belong to this source alone and have been missing for a few days, so one
+    bad read of a calendar cannot remove anything. If the source lists the old
+    title again, the next upsert puts it back.
+
+    Same opt-in as reconcile_dates (`reconciles_dates`), for the same reason.
+    """
+    current: set[str] = set()
+    places: set[tuple] = set()
+    for e in events:
+        current.add(e.fingerprint)
+        if _venue_core(e.venue):
+            places.add((e.start.isoformat(), slugify(e.town), _venue_core(e.venue)))
+
+    today = date.today().isoformat()
+    unseen_since = (datetime.utcnow() - timedelta(days=_RETITLED_AFTER_DAYS)
+                    ).isoformat(timespec="seconds")
+    dead: list[tuple] = []
+    for r in conn.execute(
+        """SELECT fingerprint, town, venue, start, source, sources
+           FROM events WHERE source = ? AND start >= ? AND last_seen < ?
+           AND submitted_by IS NULL""",
+        (source, today, unseen_since),
+    ).fetchall():
+        srcs = {s.strip() for s in (r["sources"] or r["source"] or "").split(",") if s.strip()}
+        if srcs != {source} or r["fingerprint"] in current:
+            continue
+        if (r["start"], slugify(r["town"]), _venue_core(r["venue"])) in places:
+            dead.append((r["fingerprint"],))
+
+    if dead:
+        conn.executemany("DELETE FROM events WHERE fingerprint = ?", dead)
+    return len(dead)
+
+
 def prune_retired(conn, active_sources) -> int:
     """Drop events left behind by a scraper we've removed.
 

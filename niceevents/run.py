@@ -116,6 +116,9 @@ def cmd_scrape(args) -> int:
                     moved = db.reconcile_dates(conn, name, events)
                     if moved:
                         log.info("%-16s dropped %d row(s) whose date moved", name, moved)
+                    renamed = db.reconcile_titles(conn, name, events)
+                    if renamed:
+                        log.info("%-16s dropped %d row(s) since renamed", name, renamed)
                 # "Found nothing" and "could not read the source" look identical
                 # from here, and only one of them is your problem. If the scraper
                 # came back empty AND its HTTP layer recorded a failure, say so

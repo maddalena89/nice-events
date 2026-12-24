@@ -277,7 +277,7 @@ def _events_from_ics(text: str) -> Iterator[dict]:
         elif cur is not None and ":" in line:
             key, val = _ics_prop(line)
             if key in ("SUMMARY", "DTSTART", "DTEND", "LOCATION", "URL",
-                       "DESCRIPTION", "RRULE", "RECURRENCE-ID"):
+                       "DESCRIPTION", "RRULE", "RECURRENCE-ID", "UID"):
                 # ICS escapes commas/semicolons/newlines with backslashes.
                 cur[key] = (val.replace("\\,", ",").replace("\\;", ";")
                                .replace("\\n", " ").replace("\\N", " "))
@@ -615,7 +615,15 @@ class VenueHarvest(HttpScraper):
             # would throw it away. See the RECURRENCE-ID note below.
             picked: dict[str, Event] = {}
             overridden: set[str] = set()
-            for raw in _events_from_ics(r.text):
+            raws = list(_events_from_ics(r.text))
+            # Every (series, night) that has its own replacement entry. The
+            # fingerprint check below only catches a replacement that kept its
+            # title. La Casita renamed its 31 December 2026 night for New Year,
+            # so the party and the weekly milonga it replaces were both listed.
+            replaced = {(raw["UID"], _ics_dt(raw["RECURRENCE-ID"])[0])
+                        for raw in raws
+                        if raw.get("UID") and raw.get("RECURRENCE-ID")}
+            for raw in raws:
                 # A single date of a recurring series is cancelled by publishing
                 # a replacement VEVENT for it — same UID, a RECURRENCE-ID naming
                 # the date, and the title retitled "(ANNULEE) …". The series
@@ -637,6 +645,9 @@ class VenueHarvest(HttpScraper):
                 override = bool(raw.get("RECURRENCE-ID"))
                 # A recurring event fans out into its upcoming occurrences.
                 for start_str in _ics_starts(raw, today):
+                    if raw.get("RRULE") and (
+                            raw.get("UID"), _ics_dt(start_str)[0]) in replaced:
+                        continue                    # its replacement speaks for it
                     inst = dict(raw, DTSTART=start_str)
                     if raw.get("RRULE"):
                         inst.pop("DTEND", None)     # per-occurrence: no stale end
