@@ -1146,6 +1146,7 @@ def _site_jsonld(base: str) -> str:
                 "name": SITE_TITLE,
                 "url": f"{base}/",
                 "logo": f"{base}/icon-512.png",
+                "sameAs": ["https://www.instagram.com/whatsonnice/"],
                 "areaServed": {
                     "@type": "AdministrativeArea",
                     "name": "Alpes-Maritimes",
