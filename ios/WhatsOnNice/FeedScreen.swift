@@ -124,13 +124,13 @@ struct FeedScreen: View {
         .padding(.bottom, 8)
     }
 
-    /// The five date chips share the width exactly, so none is cut off
+    /// The six date chips fill the width exactly, so none is cut off
     /// ("Next 30 days" became "30 days" to make room). A day picked in
     /// Filters shows as a removable line under them.
     private var dateChips: some View {
         @Bindable var store = store
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 5) {
+            ChipRow(spacing: 5) {
                 ForEach(DateFilter.chips, id: \.self) { chip in
                     let on = store.dateFilter == chip
                     Button {
@@ -151,6 +151,7 @@ struct FeedScreen: View {
                             .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(chip.spokenTitle)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -193,6 +194,8 @@ struct FeedScreen: View {
         } else if sections.isEmpty {
             EmptyNote(text: store.isSearching
                       ? "Nothing matches “\(store.query)”."
+                      : store.dateFilter == .tonight
+                      ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
                       : "Nothing listed for these filters. Try another day or more towns.") {
                 store.resetFilters()
             }
@@ -200,7 +203,7 @@ struct FeedScreen: View {
             ForEach(sections) { section in
                 Section {
                     ForEach(section.events) { e in
-                        NavigationLink(value: e) { EventRow(event: e) }
+                        NavigationLink(value: e) { EventRow(event: e, day: section.day) }
                             .buttonStyle(.plain)
                     }
                 } header: {
@@ -212,6 +215,35 @@ struct FeedScreen: View {
                 .foregroundStyle(Theme.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 28)
+        }
+    }
+}
+
+/// One row, full width, each button as wide as its word needs. Equal widths
+/// squeezed "Tomorrow" while "Any" had room to spare.
+struct ChipRow: Layout {
+    var spacing: CGFloat = 5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let natural = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(max(0, subviews.count - 1))
+        return CGSize(width: proposal.replacingUnspecifiedDimensions(by: .init(width: natural, height: 0)).width,
+                      height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        let room = bounds.width - spacing * CGFloat(max(0, subviews.count - 1))
+        let natural = widths.reduce(0, +)
+        guard natural > 0, room > 0 else { return }
+        // Spare room is shared equally; if there's too little, all shrink alike.
+        let extra = max(0, room - natural) / CGFloat(subviews.count)
+        let scale = min(1, room / natural)
+        var x = bounds.minX
+        for (view, w) in zip(subviews, widths) {
+            let width = w * scale + extra
+            view.place(at: CGPoint(x: x, y: bounds.minY), proposal: .init(width: width, height: bounds.height))
+            x += width + spacing
         }
     }
 }
@@ -254,15 +286,21 @@ struct EventRow: View {
     @Environment(\.openURL) private var openURL
     let event: Event
     var showDate = false
+    /// The day it is listed under, for shows whose time changes by day.
+    var day: String? = nil
+    /// Replaces the date when the event started long ago ("Running").
+    var when: String? = nil
+
+    private var time: String? { day.map { store.time(of: event, on: $0) } ?? event.time }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(showDate ? Day.label(event.start) : (event.time ?? "—"))
+            Text(when ?? (showDate ? Day.label(event.start) : (time ?? "—")))
                 .font(Theme.font(15, .bold, relativeTo: .subheadline))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .foregroundStyle(event.time == nil && !showDate ? Theme.muted : Theme.ink)
+                .foregroundStyle(time == nil && !showDate ? Theme.muted : Theme.ink)
                 .frame(width: showDate ? 78 : 48, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 // Same split as the site: the title goes to the organiser's

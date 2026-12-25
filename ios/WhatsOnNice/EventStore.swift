@@ -2,26 +2,30 @@ import Foundation
 import Observation
 
 enum DateFilter: Hashable {
-    case today, tomorrow, weekend, next30, any
+    case today, tonight, tomorrow, weekend, next30, any
     case day(String)
 
-    static let chips: [DateFilter] = [.today, .tomorrow, .weekend, .next30, .any]
+    static let chips: [DateFilter] = [.today, .tonight, .tomorrow, .weekend, .next30, .any]
 
     var title: String {
         switch self {
         case .today: "Today"
+        case .tonight: "Tonight"
         case .tomorrow: "Tomorrow"
         case .weekend: "Weekend"
         case .next30: "30 days"
-        case .any: "Any date"
+        case .any: "Any"
         case .day(let d): Day.label(d)
         }
     }
 
+    /// "Any" is short so six buttons fit; VoiceOver gets the full words.
+    var spokenTitle: String { self == .any ? "Any date" : title }
+
     var range: ClosedRange<String> {
         let t = Day.today
         switch self {
-        case .today: return t...t
+        case .today, .tonight: return t...t
         case .tomorrow: let d = Day.offset(1); return d...d
         case .weekend: return Day.weekend
         case .next30: return t...Day.offset(30)
@@ -232,6 +236,9 @@ final class EventStore {
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// Search ignores the date, so "Tonight" doesn't count while searching.
+    private var isTonight: Bool { dateFilter == .tonight && !isSearching }
+
     private func matches(_ e: Event) -> Bool {
         if let c = category, !e.tags.contains(c) { return false }
         if freeOnly, e.free != true { return false }
@@ -244,6 +251,7 @@ final class EventStore {
             return words.allSatisfy { hay.contains($0) }
         }
         if !HomeTown.matches(e, towns) { return false }
+        if isTonight, e.tonightTime == nil, !e.maybeTonight { return false }
         return true
     }
 
@@ -253,23 +261,30 @@ final class EventStore {
     var sections: [DaySection] {
         let w = window
         var byDay: [String: [Event]] = [:]
-        for e in events where !e.isLongRun && matches(e) {
+        for e in events where (isTonight ? e.tonightTime != nil : !e.isLongRun) && matches(e) {
             guard e.lastDay >= w.lowerBound else { continue }
-            let shown = max(e.start, w.lowerBound)
+            let shown = e.next(from: w.lowerBound).day
             guard shown <= w.upperBound else { continue }
             byDay[shown, default: []].append(e)
         }
         return byDay.keys.sorted().map { day in
             DaySection(day: day, events: byDay[day]!.sorted {
-                ($0.time ?? "99", $0.title) < ($1.time ?? "99", $1.title)
+                (time(of: $0, on: day) ?? "99", $0.title) < (time(of: $1, on: day) ?? "99", $1.title)
             })
         }
+    }
+
+    /// The time to show beside an event on that day. Under "Tonight" it is the
+    /// evening showing, even when there is a matinee too.
+    func time(of e: Event, on day: String) -> String? {
+        if isTonight, let t = e.tonightTime { return t }
+        return e.next(from: day).time
     }
 
     /// Exhibitions, seasons and anything else on for 5+ days.
     var runningNow: [Event] {
         let w = window
-        return events.filter { $0.isLongRun && matches($0) && $0.start <= w.upperBound && $0.lastDay >= w.lowerBound }
+        return events.filter { $0.isLongRun && !(isTonight && $0.tonightTime != nil) && matches($0) && $0.start <= w.upperBound && $0.lastDay >= w.lowerBound }
             .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
     }
 

@@ -32,6 +32,7 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 5. ~~Fill in the page~~ Done 24 December: texts, 6 images in two sizes, category, 13+, free, 174 countries (not mainland China), build 3 chosen.
 6. ~~Owner answers~~ Done 24 December: reviewer contact, content rights (yes, with rights), not a trader (EU Digital Services Act; look at this again before adding tips), privacy answers published.
 7. ~~Submit~~ **Submitted 24 December 2026, version 1.0 (build 3): "Waiting for Review".** It goes live by itself once Apple approves it.
+8. **25 December:** Apple asked for more information (guideline 2.1, no fault found): a recording from a real iPhone and written answers. Sent the same morning (text in `review-reply.md`, also in the review notes) and the same build resubmitted: "Waiting for Review".
 
 Review usually takes one to three days. Apple may ask a question by message in App Store Connect; answer there.
 

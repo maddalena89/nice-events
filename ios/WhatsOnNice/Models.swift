@@ -25,6 +25,7 @@ struct Event: Codable, Identifiable, Hashable {
     var online: Bool?
     var recurring: Bool?
     var dates: [String]?       // a stage run with explicit performance dates
+    var showtimes: [String: [String]]?  // day -> times, when they differ by day
 
     var id: String { fingerprint }
 
@@ -35,6 +36,35 @@ struct Event: Codable, Identifiable, Hashable {
     var isLongRun: Bool {
         guard let s = Day.date(start), let e = Day.date(lastDay) else { return false }
         return Day.daysBetween(s, e) >= 5
+    }
+
+    /// The first day on or after `day` it is really on, and at what time.
+    /// A play on the 24th and the 27th is not on the 25th.
+    func next(from day: String) -> (day: String, time: String?) {
+        if let shows = showtimes, let d = shows.keys.filter({ $0 >= day }).min() {
+            return (d, shows[d]?.min() ?? time)
+        }
+        if let d = dates?.filter({ $0 >= day }).min() { return (d, time) }
+        return (max(start, day), time)
+    }
+
+    /// A long run that doesn't say which days it plays: it might be dark tonight.
+    var showDaysUnknown: Bool { isLongRun && showtimes == nil && dates == nil }
+
+    /// An evening run that may or may not play tonight. Kept under "Running now".
+    var maybeTonight: Bool {
+        let t = Day.today
+        return showDaysUnknown && start <= t && lastDay >= t && (time ?? "") >= "18:00"
+    }
+
+    /// When it starts this evening (18:00 or later); nil if it doesn't, or if
+    /// the listing gives no time.
+    var tonightTime: String? {
+        let t = Day.today
+        guard start <= t, lastDay >= t, next(from: t).day == t else { return nil }
+        if showDaysUnknown { return nil }
+        let times = showtimes?[t] ?? [time].compactMap { $0 }
+        return times.filter { $0 >= "18:00" }.min()
     }
 
     var isApproximate: Bool { approx ?? false }

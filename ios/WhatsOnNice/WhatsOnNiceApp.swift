@@ -141,6 +141,9 @@ enum ScreenshotMode {
             store.showCategory(String(s.dropFirst(9)))
             store.dateFilter = .weekend
         case "map": store.tab = .map
+        case "tonight": store.dateFilter = .tonight
+        case "maptonight": store.dateFilter = .tonight; store.tab = .map
+        case "mapempty": store.dateFilter = .tonight; store.category = "business"; store.tab = .map
         case "saved": store.tab = .saved
         case "more": store.tab = .more
         case "add": store.tab = .more; store.showAdd = true
