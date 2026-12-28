@@ -6,6 +6,8 @@
      values on notched iPhones; without it the add button sits under the notch. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f3bff">
+<!-- Safari on iPhone shows its own "Open / Get" bar for the app. -->
+<meta name="apple-itunes-app" content="app-id=6849239699">
 <!-- PWA: installable to the home screen, opens full-screen, works offline.
      All paths are relative so they resolve under the /nice-events/ project path. -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -392,6 +394,10 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
    inside a CSS comment does not save you, so do not write the two characters
    together even in prose. */
 
+.getapp{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 28px;margin-top:56px;padding:18px 20px;border:1px solid var(--ink)}
+.getapp p{flex:1 1 300px;max-width:60ch;margin:0;font-size:0.9375rem}
+.getapp-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;background:var(--ink);color:var(--paper);font-weight:700;text-decoration:none}
+.getapp-btn:hover{background:var(--accent);color:#fff}
 .foot{margin-top:70px;border-top:1px solid var(--ink);padding-top:16px;font-size:0.7188rem;color:var(--muted)}
 .foot a{color:var(--muted)}
 /* Browse-by links to the town and category pages. Rendered server-side as real
@@ -932,7 +938,7 @@ body.view-map::after{display:none}
 <div class="hero">
   <div class="eyebrow">
     <span>Alpes-Maritimes · 06</span>
-    <span><button type="button" class="linklike" id="about-open">About</button> · <button type="button" class="linklike" id="bug-top">Report a bug</button> · <button type="button" class="linklike" id="add-top">Add your event for free</button> · Updated <b>{{ updated }}</b></span>
+    <span><button type="button" class="linklike" id="about-open">About</button> · <button type="button" class="linklike" id="bug-top">Report a bug</button> · <button type="button" class="linklike" id="add-top">Add your event for free</button> · <a href="https://apps.apple.com/app/id6849239699" style="color:inherit">iPhone app</a> · Updated <b>{{ updated }}</b></span>
   </div>
   <h1>What's<br><span class="l2">on in&nbsp;<em id="town">Nice</em></span></h1>
   <div class="standfirst">
@@ -1266,6 +1272,7 @@ body.view-map::after{display:none}
        <button type="button" class="linklike" id="source-open2">Just say so</button>
        and you're out, same day, no explanation needed. What little data this site
        holds, and why, is in the <a href="/privacy.html">privacy notice</a>.</p>
+    <p>There's also a free <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>, with the same events.</p>
     <p>There's a pick of the weekend on
        <a href="https://www.instagram.com/whatsonnice/">Instagram, @whatsonnice</a>.</p>
     <p class="sign">Made with love in Nice. 💙</p>
@@ -1293,6 +1300,12 @@ body.view-map::after{display:none}
     </form>
   </div>
 </dialog>
+
+<div class="getapp">
+  <p><b>On iPhone? There's an app.</b> Save an event and it goes in your calendar,
+     and get a note on Fridays about the weekend. Free, no account.</p>
+  <a class="getapp-btn" href="https://apps.apple.com/app/id6849239699">Get it on the App Store</a>
+</div>
 
 {%- if town_links or cat_links or when_links %}
 <nav class="browse" aria-label="Browse by when, town, venue or category">
@@ -1345,6 +1358,7 @@ body.view-map::after{display:none}
   <button type="button" class="linklike" id="source-open">tell me</button> and they're gone the same day.
   <br><br><button type="button" class="linklike" id="about-open2">About this project</button>
   · <button type="button" class="linklike" id="bug-open">Report a bug</button>
+  · <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>
   · <a href="https://www.instagram.com/whatsonnice/">Instagram</a>
   · <a href="/privacy.html">Privacy &amp; legal</a>
 </div>

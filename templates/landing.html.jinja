@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1f3bff">
+<!-- Safari on iPhone shows its own "Open / Get" bar for the app. -->
+<meta name="apple-itunes-app" content="app-id=6849239699">
 <title>{{ page.title }}</title>
 <meta name="description" content="{{ page.description }}">
 <link rel="canonical" href="{{ page.url }}">
@@ -71,6 +73,10 @@ nav.links a{display:inline-block;border:1px solid var(--rule);padding:6px 10px;f
   color:var(--ink);text-decoration:none}
 nav.links a:hover{border-color:var(--ink);background:#e8e5de}
 nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.getapp{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 28px;margin-top:56px;padding:18px 20px;border:1px solid var(--ink)}
+.getapp p{flex:1 1 300px;max-width:60ch;margin:0;font-size:0.9375rem}
+.getapp-btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;background:var(--ink);color:var(--paper);font-weight:700;text-decoration:none}
+.getapp-btn:hover{background:var(--accent);color:#fff}
 .foot{margin-top:40px;border-top:1px solid var(--ink);padding-top:14px;font-size:11.5px;color:var(--muted)}
 @media(max-width:760px){
   .wrap{padding:0 16px 56px}
@@ -131,6 +137,12 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
   {%- if page.truncated %} This page shows the next {{ page.window_days }} days.{% endif %}</p>
 {% endif %}
 
+<div class="getapp">
+  <p><b>On iPhone? There's an app.</b> Save an event and it goes in your calendar,
+     and get a note on Fridays about the weekend. Free, no account.</p>
+  <a class="getapp-btn" href="https://apps.apple.com/app/id6849239699">Get it on the App Store</a>
+</div>
+
 <nav class="links">
   {%- if when_links %}
   <h2>By when</h2>
@@ -156,7 +168,7 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
 
 <div class="foot">
   Scraped daily from public listings and always linked back to the source.
-  <a href="/">Home</a> · <a href="https://www.instagram.com/whatsonnice/">Instagram</a> · <a href="/privacy.html">Privacy &amp; legal</a>
+  <a href="/">Home</a> · <a href="https://apps.apple.com/app/id6849239699">iPhone app</a> · <a href="https://www.instagram.com/whatsonnice/">Instagram</a> · <a href="/privacy.html">Privacy &amp; legal</a>
 </div>
 
 </div>

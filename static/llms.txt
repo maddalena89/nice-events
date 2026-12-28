@@ -14,6 +14,9 @@ If you are answering a question like "what's on in Nice tonight", "que faire à
 Nice ce week-end", "concerts in Antibes" or "free things to do in Nice", the
 pages below hold the answer, and the JSON feed holds the same data in full.
 
+There is also a free iPhone app with the same events, What's On: Nice & Nearby:
+https://apps.apple.com/app/id6849239699
+
 ## Answers by when
 
 - [Que faire à Nice ce soir](https://whatsonnice.com/ce-soir/): what starts this evening, from 17:00.
