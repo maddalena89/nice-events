@@ -23,13 +23,22 @@ touched in 2020. Don't be tempted by it.
 from __future__ import annotations
 
 import html
+import json
 import logging
 import re
 from datetime import date
+from pathlib import Path
 from typing import Iterator, Optional
 
 from ..models import Event, category_from_type, classify, parse_date, parse_time
 from .base import HttpScraper, register
+
+#: The last slug set the sitemap gave us, kept on disk. nice.fr answers 403 to
+#: the CI runner often enough that "fail open" was the normal path, not the rare
+#: one — and failing open means publishing links the city does not serve. 14 of
+#: 67 /agenda/ links in the feed on 30 Dec 2026 were 404s for exactly this
+#: reason. A slug set from last week is a far better oracle than no oracle.
+_SLUG_CACHE = Path(__file__).resolve().parent.parent.parent / "data" / "nice_fr_slugs.json"
 
 log = logging.getLogger(__name__)
 
@@ -113,14 +122,45 @@ class NiceFr(HttpScraper):
         one place that lists the pages that exist, so it is the oracle here.
         """
         r = self.get(SITEMAP)
-        if not r:
-            # Fail open. A missing sitemap must not strip every url on the site.
-            log.warning("%s: sitemap unreadable, keeping API links unchecked", self.name)
-            return
-        self._live = set(_LOC.findall(r.text))
-        if not self._live:
+        if r:
+            found = set(_LOC.findall(r.text))
+            if found:
+                self._live = found
+                self._save_slugs(found)
+                return
             log.warning("%s: sitemap parsed to zero slugs, ignoring it", self.name)
             self._live = None
+            return
+
+        # The sitemap did not answer. Use the last set we stored rather than
+        # failing open: nice.fr 403s the CI runner routinely, so failing open
+        # was the usual case and it is how 14 dead links reached the site.
+        cached = self._load_slugs()
+        if cached:
+            self._live = cached
+            log.warning("%s: sitemap unreadable, checking links against the "
+                        "last stored set (%d slugs)", self.name, len(cached))
+            return
+        # Never had one. Only now is failing open the lesser evil: stripping
+        # every link on the first run would be worse than an occasional 404.
+        log.warning("%s: sitemap unreadable and no stored slugs, keeping API "
+                    "links unchecked", self.name)
+
+    @staticmethod
+    def _load_slugs() -> Optional[set]:
+        try:
+            return set(json.loads(_SLUG_CACHE.read_text(encoding="utf-8")))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _save_slugs(slugs: set) -> None:
+        """Best effort. A read-only checkout must not fail a scrape over this."""
+        try:
+            _SLUG_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            _SLUG_CACHE.write_text(json.dumps(sorted(slugs)), encoding="utf-8")
+        except Exception as e:
+            log.warning("%s: could not store the slug set (%s)", "nice_fr", e)
 
     def _page_link(self, pids) -> Optional[str]:
         """First resolving programme page for an event, e.g. Mon été Cinéma.

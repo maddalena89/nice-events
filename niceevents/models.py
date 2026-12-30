@@ -641,6 +641,27 @@ def _title_key(title: str) -> str:
     return re.sub(r"[\s-]+", "-", t).strip("-")
 
 
+#: A URL has to be a URL. One row in the feed on 30 Dec 2026 read
+#: "classeur a ete ouvert en mode Lecture seuleEnvoyer des commentaires
+#: https://animanice.notre-billetterie.fr/billets?..." — a spreadsheet's UI text
+#: scraped into the link field, with the real ticketing link buried in the
+#: middle of it. The submissions table has enforced exactly this shape since
+#: migration 003; the model never did.
+_URL_SHAPE = re.compile(r"^https?://[^\s]+$", re.I)
+_URL_INSIDE = re.compile(r"https?://[^\s]+", re.I)
+
+
+def clean_url(raw: Optional[str]) -> Optional[str]:
+    """A well-formed http(s) URL, recovered from junk around it, or None."""
+    if not raw:
+        return None
+    u = str(raw).strip()
+    if _URL_SHAPE.match(u):
+        return u
+    found = _URL_INSIDE.search(u)
+    return found.group(0) if found else None
+
+
 @dataclass
 class Event:
     title: str
@@ -667,6 +688,7 @@ class Event:
     fingerprint: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
+        self.url = clean_url(self.url)
         if isinstance(self.start, datetime):
             self.start = self.start.date()
         if isinstance(self.end, datetime):
