@@ -49,7 +49,7 @@ GITHUB_REPO = os.environ.get("GITHUB_REPO", "")  # e.g. "maddalena/nice-events"
 #: platform's embed script, which would be the only third-party JavaScript and
 #: cookies on the site and would make the "no tracking" line in that same panel
 #: untrue.
-COFFEE_URL = os.environ.get("COFFEE_URL", "")
+COFFEE_URL = os.environ.get("COFFEE_URL", "https://buymeacoffee.com/whatsonnice")
 
 # Supabase. Both of these are baked into the published HTML on purpose — the
 # anon key is an identifier, not a password, and Row Level Security is what

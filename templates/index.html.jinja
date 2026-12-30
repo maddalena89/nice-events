@@ -111,10 +111,14 @@ a{color:var(--accent-text)}
 /* Tip jar. A plain link, never their embedded widget: that widget is third-party
    script and cookies, and this page claims two lines up that the site tracks
    nobody. The claim is worth more than the convenience. */
-.coffee{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);
+/* Written as .about-body a.coffee, not .coffee: ".about-body a" sets the link
+   colour and outranks a lone class, which painted the button accent-blue on the
+   ink fill — about 2.4:1, and on an accessibility consultant's own site. */
+.about-body a.coffee{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);
   background:var(--ink);color:var(--paper);padding:10px 15px;font:inherit;font-weight:600;
   font-size:0.875rem;text-decoration:none;white-space:nowrap}
-.coffee:hover,.coffee:focus-visible{background:var(--accent);border-color:var(--accent);color:#fff}
+.about-body a.coffee:hover,.about-body a.coffee:focus-visible{
+  background:var(--accent);border-color:var(--accent);color:#fff}
 /* Announced, never drawn. The tip jar opens a new tab, and a link that moves you
    somewhere else without saying so is a WCAG 3.2.5 failure — on this site of all
    sites. Kept as a utility because it is the first of its kind here. */
@@ -125,7 +129,7 @@ a{color:var(--accent-text)}
   .about-figs{gap:24px;margin:16px 0 20px}
   .about-figs b{font-size:23px}
   .about-sign{display:block}
-  .about-sign .coffee{margin-top:14px;width:100%;justify-content:center}
+  .about-sign a.coffee{margin-top:14px;width:100%;justify-content:center}
 }
 h1{font-size:clamp(58px,12.5vw,168px);line-height:.83;letter-spacing:-.05em;font-weight:800;margin:26px 0 0;text-transform:uppercase}
 h1 em{font-style:normal;color:var(--accent)}
@@ -1284,12 +1288,12 @@ body.view-map::after{display:none}
   <div class="dlg-head">
     <div>
       <h2 id="about-title">About</h2>
-      <p>Everything on in Nice and the Alpes-Maritimes, gathered every morning.</p>
+      <p>Everything on in Nice and the Alpes-Maritimes, read and gathered every morning.</p>
     </div>
     <button class="dlg-x" id="about-close" aria-label="Close">✕</button>
   </div>
   <div class="dlg-body about-body">
-    <p class="about-lede">There is plenty on in Nice. Finding it is the problem.</p>
+    <p class="about-lede">Nothing here is hidden. It is only scattered, which works out the same.</p>
 
     <div class="about-figs">
       <div><b>{{ stats.total }}</b><span>Events listed</span></div>
@@ -1299,50 +1303,51 @@ body.view-map::after{display:none}
 
     <div class="about-sec">
       <h3>What this is</h3>
-      <p>The listings are scattered: a tourist-office page here, a museum's own site
-         there, a ticketing platform, a Facebook event, a poster in a caf&eacute;
-         window. Checking twenty of them every week is nobody's idea of a good
-         evening. This site checks them every morning instead, and puts what comes
-         back in one place.</p>
+      <p>The tourist office lists its own events. So do the museums, the ticketing
+         platforms, the venues, and the caf&eacute; with a poster in the window. Each
+         lists only its own, and nobody reads all of them, so most of what happens in
+         Nice happens to the people who already knew. This site reads them every
+         morning. Knowing what is on should not depend on being in the right circle.</p>
     </div>
 
     <div class="about-sec">
       <h3>How it works</h3>
-      <p>It reads its sources, tidies what they give it, and always links out to
-         whoever is actually putting the event on. No ads, no tracking, no account,
-         nothing for sale. When a listing looks wrong it is usually the tidying that
-         went wrong, so
-         <button type="button" class="linklike" id="bug-open2">tell me</button>
-         and it gets fixed.</p>
+      <p>It collects, it tidies, and it sends you on to whoever is actually doing the
+         work. It sells nothing, tracks nobody, and asks for no account. When a listing
+         is wrong the fault is here and not with the venue, so
+         <button type="button" class="linklike" id="bug-open2">say so</button>
+         and it gets corrected.</p>
     </div>
 
     <div class="about-sec">
       <h3>Add something</h3>
-      <p>Spotted a gap?
-         <button type="button" class="linklike" id="add-open2">Add it</button> &mdash;
-         nothing goes up on its own, someone reads it first. And if you walk past a
-         poster, photograph it: the details get filled in for you.</p>
+      <p>Something missing?
+         <button type="button" class="linklike" id="add-open2">Put it in.</button>
+         It will not go up by itself &mdash; someone reads every addition first, because a
+         calendar nobody checks is just a noticeboard. Walk past a poster and you can
+         photograph it: the details get filled in for you.</p>
     </div>
 
     <div class="about-sec">
       <h3>Run one of these places?</h3>
       <p>Listed here and would rather not be?
-         <button type="button" class="linklike" id="source-open2">Say so</button>
-         and you're out the same day, no reasons required. What little this site
-         stores, and why, is in the <a href="/privacy.html">privacy notice</a>.</p>
+         <button type="button" class="linklike" id="source-open2">Say so.</button>
+         You are out the same day and you owe nobody an explanation, which is rather the
+         point of being asked. What little this site stores, and why, is in the
+         <a href="/privacy.html">privacy notice</a>.</p>
     </div>
 
     <div class="about-sec">
       <h3>Elsewhere</h3>
-      <p>A free <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>, with
-         the same events. A pick of the weekend on
-         <a href="https://www.instagram.com/whatsonnice/">Instagram</a>. A weekly email
-         is coming &mdash; <button type="button" class="linklike" id="hello-open">say
-         hi</button> and you're on the list for it.</p>
+      <p>A free <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>, with the
+         same events. A pick of the weekend on
+         <a href="https://www.instagram.com/whatsonnice/">Instagram</a>. A weekly email is
+         coming &mdash; <button type="button" class="linklike" id="hello-open">say hi</button>
+         and you are on the list for it.</p>
     </div>
 
     <div class="about-sign">
-      <p>Made in Nice by one person who got tired of looking.</p>
+      <p>Made in Nice by one person, and given away. It stays that way.</p>
 {%- if coffee_url %}
       <a class="coffee" href="{{ coffee_url }}" target="_blank" rel="noopener noreferrer">
         Buy me a coffee<span class="sr-only"> (opens in a new tab)</span></a>
