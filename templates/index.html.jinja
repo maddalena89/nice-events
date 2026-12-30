@@ -859,7 +859,9 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
    a time alone. */
 .ev-also-h{font-size:0.6562rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
   padding:6px 0 7px;border-bottom:2px solid var(--ink)}
-.ev-also{display:grid;grid-template-columns:5.6rem minmax(0,1fr);gap:12px;width:100%;text-align:left;
+/* 7.4rem, not 5.6: the when column used to hold one date, and now holds a
+   range like "5 Jan - 6 Jan", which wrapped onto three lines. */
+.ev-also{display:grid;grid-template-columns:7.4rem minmax(0,1fr);gap:12px;width:100%;text-align:left;
   border:0;border-bottom:1px solid var(--rule);background:none;padding:12px 0;min-height:0;
   font-size:0.9375rem;letter-spacing:0;text-transform:none;font-weight:700;color:var(--ink)}
 .ev-also:hover{background:none;color:var(--accent-text)}
@@ -1287,8 +1289,9 @@ body.view-map::after{display:none}
         {%- if e.url %}<a class="tt" href="{{ e.url|e }}" rel="noopener nofollow">{{ e.title|e }}</a>
         {%- else %}<span class="tt">{{ e.title|e }}</span>{% endif %}
       </div>
-      {%- if e.time or e.note %}
-      <div class="sub">{% if e.time %}<span class="etime">{{ e.time|e }}</span>{% if e.note %} · {% endif %}{% endif %}{{ e.note|e }}</div>
+      {%- set at = e.time or ((e.showtimes or {}).get(e.start) or [""])[0] %}
+      {%- if at or e.note %}
+      <div class="sub">{% if at %}<span class="etime">{{ at|e }}</span>{% if e.note %} · {% endif %}{% endif %}{{ e.note|e }}</div>
       {%- endif %}
     </div>
     <div class="where"><b>{{ e.town|e }}</b> <span>{{ e.venue|e if e.venue else "" }}</span></div>
@@ -1887,8 +1890,18 @@ const isMultiDay=e=>e.end&&e.end!==e.start;
 // are excluded: those happen on particular days and occurrences() places them.
 const STANDING_MIN_SPAN = 4;   // end minus start, in days: 4 = five calendar days
 const runSpan=e=>e.end?Math.round((new Date(e.end+"T12:00:00")-new Date(e.start+"T12:00:00"))/864e5):0;
-const isStanding=e=>(Array.isArray(e.dates)&&e.dates.length>1)||
-  (isMultiDay(e)&&!isWeekly(e)&&runSpan(e)>=STANDING_MIN_SPAN);
+// A stage show with set nights (`dates`) over five days or more is a run like
+// any other: in Running now ONLY, never in the day feed as well (Maddalena,
+// 30 Dec 2026, the same choice as in September). Its row there says how many
+// dates are left and lists them. Set dates that are not a stage show (a tour on
+// two nights, a workshop) are not runs at all: those stay in the day feed.
+const hasDates=e=>Array.isArray(e.dates)&&e.dates.length>1;
+const isStanding=e=>isMultiDay(e)&&!isWeekly(e)&&runSpan(e)>=STANDING_MIN_SPAN&&
+  (!hasDates(e)||e.category==="scene");
+const inFeed=e=>!isStanding(e);
+// "What else is on here that day" and tonight's pick are about one day, not
+// about the feed: an exhibition is no answer, a show that plays that day is.
+const onItsDay=e=>!isStanding(e)||hasDates(e);
 
 // Weekly series (`days`, Monday=0, set by _mark_weekly at build time): a row
 // covering seven weeks that only actually happens on Wednesdays. JS counts from
@@ -1903,11 +1916,12 @@ const runsOn=(e,d)=>!isWeekly(e)||e.days.includes(wd(d));
 // "5 Aug – 31 Aug". A weekly series says which day it is on, because "until
 // 24 Sep" on its own reads as "every day until 24 Sep", which is the thing that
 // put a Wednesday party on a Monday.
-function runBadge(e){
-  if(Array.isArray(e.dates) && e.dates.length > 1){
-    // Recurring theatre: how many nights, and the next one.
-    const next = e.dates.find(d => d >= TODAY) || e.dates[e.dates.length-1];
-    return `<span class="pill run">${e.dates.length} nights · next ${fmtShort(next)}</span>`;
+function runBadge(e, day){
+  if(hasDates(e)){
+    // Separate dates: how many, and the next one. With a day chosen ("Tomorrow"),
+    // "next" is the first date from that day on, not the first from today.
+    const next = e.dates.find(d => d >= (day || TODAY)) || e.dates[e.dates.length-1];
+    return `<span class="pill run">${e.dates.length} dates · next ${fmtShort(next)}</span>`;
   }
   if(!isMultiDay(e)) return "";
   const span = e.start<TODAY ? `until ${fmtShort(e.end)}`
@@ -1926,6 +1940,14 @@ function runBadge(e){
 // "Any date" plus a year-long weekly series cannot emit fifty rows of it.
 const EXPAND_CAP_DAYS = 31;
 function occurrences(e, from, to, expand){
+  // Set dates: only ever on one of them. A play on two or three nights close
+  // together is listed once, on its next night in range (a longer run of set
+  // nights never reaches here); anything else (a class, a tour) on each date
+  // when browsing it.
+  if(hasDates(e)){
+    const cap = addDays(TODAY, EXPAND_CAP_DAYS), on = e.dates.filter(d => d >= from && d <= to);
+    return expand && e.category !== "scene" ? on.filter((d,i) => !i || d <= cap) : on.slice(0, 1);
+  }
   const first = e.start < from ? from : e.start;
   // A weekly series never lands on a day it does not run, collapsed or expanded.
   // Returning [] is fine and meaningful: nothing to list in this range.
@@ -1963,15 +1985,18 @@ try{ localStorage.removeItem("won:exhibs-open"); }catch(_){}
 // One exhibition row. Reuses the .row markup so the calendar / share / card
 // buttons work exactly as in the feed (their click handlers are delegated on
 // document, so they fire here too).
-function exhibRow(e, i, soonCut, newCut){
+function exhibRow(e, i, soonCut, newCut, from){
   const end=e.end||e.start;
-  const badge = end<=soonCut ? `<span class="pill soon">Ends ${fmtShort(end)}</span>`
-              : (e.start>=newCut&&e.start<=TODAY) ? `<span class="pill new">New</span>${runBadge(e)}`
-              : runBadge(e);
+  // A show on set nights always says how many dates and which is next, even
+  // when it ends soon: "Ends 3 Jan" alone would hide the one thing to know.
+  const badge = end<=soonCut ? `<span class="pill soon">Ends ${fmtShort(end)}</span>${hasDates(e)?runBadge(e, from):""}`
+              : (e.start>=newCut&&e.start<=TODAY) ? `<span class="pill new">New</span>${runBadge(e, from)}`
+              : runBadge(e, from);
   const ttl = e.url
     ? `<a class="tt" href="${esc(e.url)}" target="_blank" rel="noopener nofollow">${esc(e.title)}</a>`
     : `<span class="tt">${esc(e.title)}</span>`;
-  const desc = [e.hours || (e.showtimes ? whenLines(e)[1] : ""), e.note].filter(Boolean).map(esc).join(" · ");
+  // Set nights are spelled out under the title: "17 Jan · 31 Jan · … · 17:30".
+  const desc = [e.hours || (hasDates(e) || e.showtimes ? whenLines(e)[1] : ""), e.note].filter(Boolean).map(esc).join(" · ");
   const r=document.createElement("div"); r.className="row exrow"; r.dataset.fp=e.fingerprint;
   if(e.fingerprint===HL_FP) r.classList.add("hl");
   r.innerHTML=`
@@ -1998,7 +2023,7 @@ function exhibRow(e, i, soonCut, newCut){
 // ones that opened this week. Always opens collapsed; see the note above.
 // var, not let: render() runs before the views are wired up further down.
 var view = "list", openRuns = () => {};
-function renderExhibs(items){
+function renderExhibs(items, from){
   const box=$("exhibs"); box.innerHTML="";
   const onnow=$("onnow");
   onnow.disabled = !items.length;                // dimmed, not removed: the tabs must not jump
@@ -2011,14 +2036,16 @@ function renderExhibs(items){
   h.innerHTML=`<b>Exhibitions &amp; shows</b><span>${items.length}</span>`;
   box.appendChild(h);
   const note=document.createElement("div"); note.className="exhib-note";
-  note.textContent="On for a while — visit any day. Sorted by what closes first.";
+  // True of both kinds of thing in here: an exhibition is open day after day, a
+  // show only on the nights its row lists.
+  note.textContent="On for a while. Exhibitions are open any day. Shows play on set nights, so check the dates. Sorted by what closes first.";
   box.appendChild(note);
 
   const shown = 0;                               // always starts collapsed
 
   const more=document.createElement("div"); more.id="exhib-more";
   items.forEach((e,idx)=>{
-    (idx < shown ? box : more).appendChild(exhibRow(e, idx+1, soonCut, newCut));
+    (idx < shown ? box : more).appendChild(exhibRow(e, idx+1, soonCut, newCut, from));
   });
   if(shown >= items.length) return;             // nothing hidden, so no control
 
@@ -2369,7 +2396,7 @@ let shownFix = null;
 // Those carry `showtimes`, {day: [times]}; everything else has one `time`.
 const timesOn = (e, day) => e.showtimes ? (e.showtimes[day] || []) : e.time ? [e.time] : [];
 const timeOn = (e, day) => timesOn(e, day)[0] || "";
-const nextShow = e => e.showtimes ? Object.keys(e.showtimes).find(d => d >= TODAY) || e.start : e.start;
+const nextShow = e => hasDates(e) ? e.dates.find(d => d >= TODAY) || e.start : e.showtimes ? Object.keys(e.showtimes).find(d => d >= TODAY) || e.start : e.start;
 const TOD = {morning:[6,12], afternoon:[12,18], evening:[18,22], late:[22,30]};
 function inTod(e, tod){
   if(!tod) return true;
@@ -2543,7 +2570,7 @@ function render(){
   // the category filter like everything else: pick Stage & theatre and you see
   // the theatre runs there, once each, rather than one per day below.
   const standing = base.filter(e=>isStanding(e)&&(!active.size||tagsOf(e).some(t=>active.has(t))));
-  const feed = matched.filter(e=>!isStanding(e));
+  const feed = matched.filter(inFeed);
 
   // Expand to (day, event) pairs. Only when a category is being browsed does a
   // multi-day show repeat per day; in the full list each appears once.
@@ -2584,7 +2611,7 @@ function render(){
     (active.size||audSel.size?" · filtered":"")+
     (standing.length?` · ${standing.length} running now`:"");
 
-  renderExhibs(standing);
+  renderExhibs(standing, from);
   // The map shows the same events as the list, plus the runs: a dot for an
   // exhibition is as useful as a dot for tonight's concert.
   lastShown = matched;
@@ -2612,13 +2639,20 @@ function render(){
     const whenTxt = q ? "" :
       oneDay ? (oneDay===TODAY ? "today" : oneDay===addDays(TODAY,1) ? "tomorrow" : "on "+fmtDay(oneDay))
       : when==="weekend" ? "this weekend" : "";
-    const head = q
-      // The corrected words only when a correction is really in force. Using
-      // qUsed unconditionally echoed the search tokens back at the visitor,
-      // so typing "Théâtre Zzzq" answered "Nothing here matches theatre zzzq",
-      // as though the page had misread them.
-      ? `Nothing here matches <b>${esc(shownFix && !shownFix.offer
-            ? shownFix.words.join(" ") : $("q").value.trim())}</b>.`
+    // A search can match only things in Running now, which opens folded. Then
+    // "nothing matches" is false (search "English Comedy", 30 Dec 2026): say
+    // where the match is and offer to open it.
+    const runsOnly = q ? standing.length : 0;
+    // What to call the search in both sentences: the corrected words when a
+    // correction is really in force, otherwise the visitor's own. Naming the
+    // search tokens instead answered "Théâtre Zzzq" with "Nothing here matches
+    // theatre zzzq", as though the page had misread them.
+    const asked = esc(shownFix && !shownFix.offer
+      ? shownFix.words.join(" ") : $("q").value.trim());
+    const head = runsOnly
+      ? `${runsOnly===1?"One match":runsOnly+" matches"} for <b>${asked}</b>, ${runsOnly===1?"":"all "}in Running now.`
+      : q
+      ? `Nothing here matches <b>${asked}</b>.`
       : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""}${
           // Say which "who for" choice emptied the list, or it reads as if the
           // whole town had nothing on.
@@ -2626,13 +2660,20 @@ function render(){
     list.innerHTML=
       '<div class="empty">'
       + `<p class="empty-h">${head}</p>`
-      + '<p class="empty-p">If you know something that is on, this is where it goes. '
-      + 'No account, no fee, and you do not have to be in anyone\'s group.</p>'
-      + '<p><button type="button" class="empty-add" id="empty-add">Add an event</button></p>'
+      + (runsOnly
+        ? `<p><button type="button" class="empty-add" id="empty-runs">Show ${runsOnly===1?"it":"them"}</button></p>`
+        : '<p class="empty-p">If you know something that is on, this is where it goes. '
+        + 'No account, no fee, and you do not have to be in anyone\'s group.</p>'
+        + '<p><button type="button" class="empty-add" id="empty-add">Add an event</button></p>')
       + '<button type="button" class="emptyreset" id="emptyreset">or reset the filters</button>'
       + '</div>';
     $("emptyreset").onclick=()=>$("reset").click();
-    $("empty-add").onclick=()=>openAdd({
+    if(runsOnly) $("empty-runs").onclick=()=>{
+      // Its own view on a phone; on a wide screen the block sits above this one.
+      if(PHONE.matches) showView("runs");
+      else { openRuns(); $("exhibs").scrollIntoView({block:"nearest"}); }
+    };
+    else $("empty-add").onclick=()=>openAdd({
       town: towns.length===1 ? towns[0] : "",
       date: oneDay && oneDay>=TODAY ? oneDay : "",
     });
@@ -2681,7 +2722,7 @@ function render(){
           ${e.outdoor?'<span class="pill out">Outdoor</span>':""}
           ${e.online?'<span class="pill out">Online</span>':""}
           ${audOf(e).map(k=>`<span class="pill out">${esc(k==="beginner"?"Beginners":AUD[k]||k)}</span>`).join("")}
-          ${runBadge(e)}
+          ${runBadge(e, slot)}
           ${ttl}
           <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add ${esc(e.title)} to calendar" title="Add to calendar">${CAL_SVG}</button>
           <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share ${esc(e.title)}" title="Share">${SHARE_SVG}</button>
@@ -2971,11 +3012,12 @@ const dOnly = d => d.replace(/-/g,"");
 function icsFor(e){
   const stamp = new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d+/,"");
   let dtstart, dtend;
-  if(isMultiDay(e)){                                   // exhibition etc: all-day range
+  const at = e.time || timeOn(e, e.start);
+  if(isMultiDay(e) && !hasDates(e)){                   // exhibition etc: all-day range
     dtstart = "DTSTART;VALUE=DATE:"+dOnly(e.start);
     dtend   = "DTEND;VALUE=DATE:"+dOnly(addDays(e.end,1));   // DTEND is exclusive
-  } else if(e.time){                                   // timed: default 2h long
-    const s = new Date(e.start+"T"+e.time+":00");
+  } else if(at){                                       // timed: default 2h long
+    const s = new Date(e.start+"T"+at+":00");
     const t = new Date(s.getTime()+2*3600*1000);
     const f = x => `${x.getFullYear()}${p2(x.getMonth()+1)}${p2(x.getDate())}T${p2(x.getHours())}${p2(x.getMinutes())}00`;
     dtstart = "DTSTART:"+f(s); dtend = "DTEND:"+f(t);
@@ -3029,11 +3071,11 @@ function cardDateText(e){
   const d=new Date(e.start+"T12:00:00");
   const dm=d.toLocaleDateString("en-GB",{day:"numeric",month:"long"});
   const wd=d.toLocaleDateString("en-GB",{weekday:"long"});
-  if(isMultiDay(e)){
+  if(isMultiDay(e) && !hasDates(e)){
     const end=new Date(e.end+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long"});
     return { big: dm, small: "UNTIL "+end.toUpperCase() };
   }
-  return { big: dm, small: (wd+(e.time?(" · "+e.time):"")).toUpperCase() };
+  return { big: dm, small: (wd+(timeOn(e,e.start)?(" · "+timeOn(e,e.start)):"")).toUpperCase() };
 }
 // QR encoder, lazy-loaded only when a card is first made (like the OCR reader).
 // If it fails to load (offline), the card still renders with the text link — the
@@ -3276,7 +3318,7 @@ function drawDots(){
 // The day on a map card. The map can show 30 days of dots at once, so a time
 // alone ("19:45") does not say WHICH evening. Runs say how long they last.
 function popDay(e){
-  const end = e.end && e.end !== e.start ? e.end : null;
+  const end = !hasDates(e) && e.end && e.end !== e.start ? e.end : null;
   if(end) return e.start <= TODAY ? `Until ${fmtShort(end)}` : `${fmtShort(e.start)} – ${fmtShort(end)}`;
   const tmrw = addDays(TODAY, 1);
   if(e.start === TODAY) return "Today";
@@ -3311,7 +3353,7 @@ function drawMapList(){
   if(!map) return;
   const box = map.getBounds();
   const here = picked || lastShown.filter(e => typeof e.lat === "number" && box.contains([e.lon, e.lat]));
-  const dayOf = e => isStanding(e) && e.start <= TODAY ? "runs" : e.start < TODAY ? TODAY : e.start;
+  const dayOf = e => hasDates(e) ? nextShow(e) : isStanding(e) && e.start <= TODAY ? "runs" : e.start < TODAY ? TODAY : e.start;
   const rank = e => dayOf(e) === "runs" ? "9999" : dayOf(e);
   const list = here.slice().sort((a,b) => rank(a).localeCompare(rank(b)) ||
     (a.time || "99").localeCompare(b.time || "99") || a.title.localeCompare(b.title));
@@ -3589,13 +3631,13 @@ function whenLines(e){
   const time = (!e.cancelled && e.time) ? e.time : "";
   if(e.showtimes && !e.cancelled){
     const days = [...new Set([...(e.dates || []), ...Object.keys(e.showtimes)])].filter(d => d >= TODAY).sort();
-    if(days.length) return [days.length === 1 ? fmtDay(days[0]) : e.start < TODAY ? `Until ${fmtDay(e.end || days[days.length-1])}` : `${fmtShort(days[0])} – ${fmtShort(days[days.length-1])}`,
-      days.map(d => (fmtShort(d) + " " + timesOn(e, d).join(" & ")).trim()).join(" · ")];
+    if(days.length) return [days.length === 1 ? fmtDay(days[0]) : hasDates(e) ? `${days.length} dates left` : e.start < TODAY ? `Until ${fmtDay(e.end || days[days.length-1])}` : `${fmtShort(days[0])} – ${fmtShort(days[days.length-1])}`,
+      days.slice(0, 12).map(d => (fmtShort(d) + " " + timesOn(e, d).join(" & ")).trim()).join(" · ") + (days.length > 12 ? ` · and ${days.length - 12} more` : "")];
   }
   if(!isMultiDay(e)) return [fmtDay(e.start), time || e.hours || "Time not given"];
-  if(Array.isArray(e.dates) && e.dates.length > 1){
+  if(hasDates(e)){
     const left = e.dates.filter(d => d >= TODAY);
-    return [`${left.length} night${left.length===1?"":"s"} left`, left.map(fmtShort).join(" · ") + (time ? " · " + time : "")];
+    return [`${left.length} date${left.length===1?"":"s"} left`, left.slice(0, 12).map(fmtShort).join(" · ") + (left.length > 12 ? ` · and ${left.length - 12} more` : "") + (time ? " · " + time : "")];
   }
   const span = `${fmtShort(e.start)} – ${fmtShort(e.end)}`;
   if(isWeekly(e)) return [`${e.days.map(n=>DAY_NAMES[n]+"s").join(", ")}`, `${span}${time?" · "+time:""}`];
@@ -3617,7 +3659,6 @@ function openEvent(fp, push){
   const title = e.url && !e.cancelled
     ? `<a href="${esc(e.url)}" target="_blank" rel="noopener nofollow">${esc(e.title)}</a>`
     : esc(e.title);
-  // Everything else on at the same place that day, so one good venue leads to the next.
   // Everything else still to come at the same place, counted from this event's
   // own day. "That day" asked a much narrower question than a venue name
   // raises: you read "Théâtre Francis-Gag" and want to know what else is on
@@ -3634,8 +3675,10 @@ function openEvent(fp, push){
   // online listings.
   if(!VENUES) buildVenues();
   const vn = e.venueKey && VENUE_BY_KEY.get(e.venueKey);
+  // onItsDay, the same test the day list uses: a show that plays on set nights
+  // belongs in a dated list, a thing that is simply open does not.
   const alsoAll = vn ? vn.events.filter(x => x.fingerprint !== e.fingerprint &&
-      !isStanding(x) && (x.end || x.start) >= day) : [];
+      onItsDay(x) && (x.end || x.start) >= day) : [];
   const also = alsoAll.slice(0, 6);
   $("ev-day").textContent = fmtDay(day).split(" ").slice(0,2).join(" ");
   const html = `
@@ -3828,7 +3871,7 @@ document.addEventListener("click", ev => {
 let eggPick = null;
 function pickTonight(){
   const now = nowNice(), hm = String(now.getHours()).padStart(2,"0") + ":" + String(now.getMinutes()).padStart(2,"0");
-  const ok = e => !e.cancelled && !e.online && !isStanding(e) && e.time;
+  const ok = e => !e.cancelled && !e.online && onItsDay(e) && e.time;
   let pool = EVENTS.filter(e => ok(e) && e.start === TODAY && e.time >= hm && e.time >= "17:00");
   if(!pool.length) pool = EVENTS.filter(e => ok(e) && e.start === TODAY && e.time >= hm);
   let when = "Tonight, go to";

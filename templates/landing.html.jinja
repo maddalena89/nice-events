@@ -111,7 +111,7 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
     their start date they would put a heading from two months ago at the top of
     a page about what is on now. #}
 {% if page.ongoing %}
-<h2 class="daymark"><b>Running now</b><span>visit any day</span></h2>
+<h2 class="daymark"><b>Running now</b><span>open over several days</span></h2>
   <ul class="evlist">
   {%- for e in page.ongoing %}
   <li class="row">
@@ -131,7 +131,7 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
   <ul class="evlist">
   {%- for e in items %}
   <li class="row">
-    <div class="t">{{ e.time or "—" }}</div>
+    <div class="t">{{ e.time or ((e.showtimes or {}).get(e.start) or ["—"])[0] }}</div>
     <div>
       <div class="ttl"><a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.free %}<span class="free">Free</span>{% endif %}</div>
       {%- if e.note %}<div class="sub">{{ e.note }}</div>{% endif %}

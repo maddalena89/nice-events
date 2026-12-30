@@ -234,6 +234,91 @@ def extract_days(html: str, url: str) -> list[list[str]]:
     return [list(x) for x in sorted(out)]
 
 
+_WD = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+_WD_NAME = "|".join(_WD)
+_WD_RANGE = re.compile(rf"\b({_WD_NAME})s? to ({_WD_NAME})s?\b")
+_NUM_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(20\d\d)\b")
+_AT = re.compile(r"\b(?:from|at|between)\s+(noon|\d{1,2})(?:[.:](\d{2}))?\s*(am|pm)?(?:\s+and\s+\d{1,2}(?:[.:]\d{2})?\s*(am|pm))?")
+#: Said in words we cannot turn into dates. Better a range than invented days.
+_UNSURE = re.compile(r"every other|to be confirmed|depending on|all year|(?:first|second|third|last) (?:%s)" % _WD_NAME)
+
+
+def _weekdays(text: str) -> set[int]:
+    out: set[int] = set()
+    for a, b in _WD_RANGE.findall(text):
+        i = _WD[a]
+        while True:
+            out.add(i)
+            if i == _WD[b]:
+                break
+            i = (i + 1) % 7
+    out |= {_WD[w] for w in re.findall(rf"\b({_WD_NAME})s?\b", _WD_RANGE.sub(" ", text))}
+    if re.search(r"\bweekends?\b", text):
+        out |= {5, 6}
+    return out
+
+
+def extract_dates(html: str, url: str) -> dict[str, list[str]]:
+    """{day: [times]} for every single day the event is on, as Explore Nice prints
+    it. "From 01/01 to 17/12/2027, on Friday at 8.30 pm" is each of those Fridays,
+    not a year of nights. {} when the page does not say it plainly."""
+    if "explorenice" not in urlsplit(url).netloc.lower():
+        return {}
+    t = strip_accents(_dates_block(html)).lower()
+    if not t or _UNSURE.search(t):
+        return {}
+    out: dict[str, set] = {}
+    off: set[str] = set()
+    span: Optional[tuple[date, date]] = None
+
+    def num(m) -> Optional[str]:
+        try:
+            return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
+        except ValueError:
+            return None
+
+    def clock(text: str) -> list[str]:
+        m = _AT.search(text)
+        got = _ampm(m[1], m[2], m[3] or m[4]) if m else None
+        return [got] if got else []
+
+    for part in re.split(r"\.\s+|\s*->\s*|(?=\bexceptional closure)|(?=\bextra dates?\b)", t):
+        if part.startswith("exceptional closure"):
+            off |= {d for d in map(num, _NUM_DATE.finditer(part)) if d}
+            continue
+        if part.startswith("extra date"):
+            for d in filter(None, map(num, _NUM_DATE.finditer(part))):
+                out.setdefault(d, set())
+            continue
+        part, _, rest = part.partition("except")
+        off |= {d for d in map(num, _NUM_DATE.finditer(rest)) if d}
+        found = extract_days(f"<p>All dates and times {part}</p>", url)
+        m = _SPAN.search(part) or _SPAN_WORDS.search(part)
+        if m:
+            ranges = [r for r in found if r[0] != r[1]]
+            if len(ranges) != 1:
+                return {}
+            span = (date.fromisoformat(ranges[0][0]), date.fromisoformat(ranges[0][1]))
+            tail = part[m.end():]
+            if re.search(r"\bclosed\b", tail):
+                return {}
+        elif found:                                   # "saturday 12 december 2026, at 9 pm"
+            for a, _b in found:
+                out.setdefault(a, set()).update(clock(_DATE.sub(" ", part)))
+            continue
+        elif part.startswith("on ") and span and _weekdays(part):
+            tail = part                               # "on sunday at 5 pm", same weeks
+        else:
+            continue
+        want = _weekdays(tail)
+        d = span[0]
+        while d <= span[1]:
+            if not want or d.weekday() in want:
+                out.setdefault(d.isoformat(), set()).update(clock(tail))
+            d += timedelta(days=1)
+    return {d: sorted(ts) for d, ts in sorted(out.items()) if d not in off}
+
+
 #: A source whose own page could not say is not asked again here: these are the
 #: ones where the page is known to carry times.
 HOSTS = ("eventbrite.", "theatres.nice.fr", "anthea-antibes.fr", "panda-events.com",
@@ -275,7 +360,8 @@ def _is_gone(r, url: str) -> bool:
 def load(conn) -> dict[str, dict]:
     try:
         return {r["url"]: {"times": json.loads(r["times"] or "{}"), "venue": r["venue"], "seen_on": r["seen_on"],
-                           "hours": r["hours"], "days": json.loads(r["days"] or "[]"), "gone": bool(r["gone"])}
+                           "hours": r["hours"], "days": json.loads(r["days"] or "[]"), "gone": bool(r["gone"]),
+                           "dates": json.loads(r["dates"]) if r["dates"] else None}
                 for r in conn.execute("SELECT * FROM event_details")}
     except Exception as e:                           # an older database: no table yet
         log.warning("details: no cache (%s)", e)
@@ -356,6 +442,17 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
         if hit is None or (today - date.fromisoformat(hit["seen_on"])).days >= RETRY_DAYS:
             seen.add(r["url"])
             todo.append(r["url"])
+    # Runs, whether or not they already have a time: only the page says which of
+    # those days the thing is actually on.
+    for r in conn.execute("SELECT url FROM events WHERE approved = 1 AND url LIKE '%explorenicecotedazur.com%' "
+                          "AND end > start AND end >= ? AND category <> 'expo' ORDER BY start",
+                          (today.isoformat(),)).fetchall():
+        hit = cache.get(r["url"])
+        if r["url"] in seen or len(todo) >= budget * 3 // 4:
+            continue
+        if hit is None or hit["dates"] is None or (today - date.fromisoformat(hit["seen_on"])).days >= RETRY_DAYS:
+            seen.add(r["url"])
+            todo.append(r["url"])
     for r in rows:
         if r["url"] in seen or not any(h in urlsplit(r["url"]).netloc for h in HOSTS):
             continue
@@ -384,9 +481,11 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
                 venue = _explore_venue(r.text)
             hits += bool(times)
             hours, days = (None, []) if gone else (extract_hours(r.text, url), extract_days(r.text, url))
-            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on, hours, days, gone) "
-                         "VALUES (?,?,?,?,?,?,?)",
-                         (url, json.dumps(times), venue, today.isoformat(), hours, json.dumps(days), int(gone)))
+            dates = {} if gone else extract_dates(r.text, url)
+            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on, hours, days, gone, dates) "
+                         "VALUES (?,?,?,?,?,?,?,?)",
+                         (url, json.dumps(times), venue, today.isoformat(), hours, json.dumps(days), int(gone),
+                          json.dumps(dates)))
             if read % 25 == 0:
                 conn.commit()
     except Exception as e:
@@ -417,6 +516,26 @@ def prune(conn) -> None:
     conn.execute("DELETE FROM event_details WHERE url NOT IN (SELECT url FROM events WHERE url IS NOT NULL)")
 
 
+#: Pages that print every performance with its hour, so the list is complete.
+_LISTS_ALL = ("theatres.nice.fr", "anthea-antibes.fr")
+
+
+def performances(e: dict, hit: Optional[dict]) -> dict[str, list[str]]:
+    """{day: [times]} for a run whose own page lists its days, else {}."""
+    start, end = e.get("start", ""), e.get("end") or ""
+    if not hit or end <= start:
+        return {}
+    if hit.get("dates"):
+        return hit["dates"]
+    if any(h in (e.get("url") or "") for h in _LISTS_ALL):
+        shows = {d: ts for d, ts in hit["times"].items() if d != ANY and start <= d <= end}
+        # The listing's last night has to be among them, or the page was only
+        # partly read and dropping the rest would lose real shows.
+        if end in shows:
+            return shows
+    return {}
+
+
 def apply(events: list[dict], cache: dict[str, dict]) -> int:
     """Fill the gaps, in place. Returns how many events gained a time."""
     n = 0
@@ -426,7 +545,7 @@ def apply(events: list[dict], cache: dict[str, dict]) -> int:
             continue
         if not e.get("venue") and hit.get("venue"):
             e["venue"] = hit["venue"]
-        if e.get("time"):
+        if e.get("time") or e.get("dates"):
             continue
         times, start, end = hit["times"], e.get("start", ""), e.get("end")
         if end and end != start:

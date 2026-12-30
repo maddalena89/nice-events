@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from pathlib import Path
 
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 
@@ -48,6 +49,29 @@ OVERRIDES: list[tuple] = [
 ]
 
 
+def _load_checked() -> list[tuple[str, list[str]]]:
+    path = Path(__file__).with_name("checked_categories.txt")
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.startswith("#"):
+            title, cats = line.rsplit("=", 1)
+            out.append((_fold(title), [c.strip() for c in cats.split(",")]))
+    return sorted(out, key=lambda x: -len(x[0]))          # the most specific title first
+
+
+#: Titles whose category was read by hand: see checked_categories.txt.
+CHECKED = _load_checked()
+
+
+def _checked(e: dict) -> None:
+    title = _fold(e.get("title")) + " "
+    for start, cats in CHECKED:
+        if title.startswith(start + " "):
+            if e.get("category") not in cats:
+                e["category"] = cats[0]
+            return
+
+
 def _matches(e: dict, url, needle, town) -> bool:
     if url is not None and (e.get("url") or "").strip() != url:
         return False
@@ -64,3 +88,4 @@ def apply_override(e: dict) -> None:
         if cat in VALID and _matches(e, url, needle, town):
             e["category"] = cat
             return
+    _checked(e)

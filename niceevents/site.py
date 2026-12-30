@@ -171,6 +171,78 @@ def _collapse_overlaps(events: list[dict]) -> list[dict]:
     return out
 
 
+#: Categories where each day is a performance you book, not a door left open.
+_SHOWS = {"scene", "concert", "danse"}
+
+
+def _put_dates(e: dict, shows: dict, today: Optional[date] = None) -> None:
+    """Pin an event to the days it is really on: {day: [times]}, in place.
+
+    `start` becomes the NEXT of those days, so everything that only knows about
+    start and end (the landing pages, the structured data, the app) is right too.
+    """
+    t = (today or date.today()).isoformat()
+    left = {d: list(ts) for d, ts in sorted(shows.items()) if d >= t}
+    for k in ("dates", "showtimes"):
+        e.pop(k, None)
+    if not left:
+        return
+    days = list(left)
+    e["start"] = days[0]
+    e.pop("end", None)
+    if len(days) > 1:
+        e["end"], e["dates"] = days[-1], days
+    if len({tuple(ts) for ts in left.values()}) == 1 and len(left[days[0]]) < 2:
+        if left[days[0]]:
+            e["time"] = left[days[0]][0]
+    else:
+        e.pop("time", None)                   # a different hour on different days
+        e["showtimes"] = {d: ts for d, ts in left.items() if ts}
+
+
+def _apply_performances(events: list[dict], pages: dict, today: Optional[date] = None) -> int:
+    """Give each multi-day row its real days, where its source states them.
+
+    A row saying 13 December to 25 April is one thing if it is an exhibition and
+    another if it is a comedy night every other Sunday: the page put the second on
+    all 133 days (25 Dec 2026). Something open most days of its run stays a run.
+    """
+    n = 0
+    for e in events:
+        raw = e.pop("showtimes", None)
+        try:
+            shows = json.loads(raw) if isinstance(raw, str) else (raw or {})
+        except ValueError:
+            shows = {}
+        if not e.get("end") or e["end"] <= e["start"]:
+            continue
+        shows = shows or details.performances(e, pages.get(e.get("url") or ""))
+        if not shows or e.get("category") == "expo":
+            continue
+        days = sorted(shows)
+        span = (date.fromisoformat(days[-1]) - date.fromisoformat(days[0])).days + 1
+        if e.get("category") not in _SHOWS and len(days) >= 0.6 * span:
+            continue                          # a fair, a market, a museum: open throughout
+        _put_dates(e, shows, today)
+        n += 1
+    return n
+
+
+def _merged_dates(members: list[dict]) -> dict:
+    """{day: [times]} for rows being folded together when one of them knows its real
+    days. Another source's bare first-to-last range then adds nothing."""
+    if not any(m.get("dates") for m in members) or any(m.get("category") == "expo" for m in members):
+        return {}
+    out: dict[str, set] = {}
+    for m in members:
+        if not m.get("dates") and (m.get("end") or m["start"]) != m["start"]:
+            continue
+        for d in m.get("dates") or [m["start"]]:
+            ts = (m.get("showtimes") or {}).get(d) or ([m["time"]] if m.get("time") else [])
+            out.setdefault(d, set()).update(ts)
+    return {d: sorted(ts) for d, ts in sorted(out.items())}
+
+
 _MONTHS_ABBR = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
@@ -234,7 +306,7 @@ def _fold_tail(rows: list[dict]) -> dict:
     start = date.fromisoformat(first["start"])
     end = date.fromisoformat(first.get("end") or first["start"])
     base = _merge_cluster(rows, start, end)
-    others = [r["start"] for r in rows[1:]]
+    others = [] if base.get("dates") else [r["start"] for r in rows[1:]]
     if others:
         shown = others[:4]
         summ = "Also on " + ", ".join(_fmt_day(x) for x in shown)
@@ -515,7 +587,7 @@ def _minutes_apart(a: str, b: str) -> int:
 #: would otherwise vanish into "Exposition Lévitation de Mathieu Forget".
 _OCCASION_WORDS = set((
     "vernissage vernissages finissage finissages visite visites commentee "
-    "commentees atelier ateliers projection projections"
+    "commentees atelier ateliers projection projections ouverture ouvertures"
 ).split())
 
 
@@ -628,6 +700,9 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
         last = max((m.get("end") or m["start"]) for m in members)
         if last != base["start"]:
             base["end"] = last
+        dated = _merged_dates(members)
+        if dated:
+            _put_dates(base, dated, date.fromisoformat(min(dated)))
         out.append(base)
     out.sort(key=lambda e: (e["start"], e.get("title", "")))
     return out
@@ -665,6 +740,9 @@ def _merge_cluster(members: list[dict], start: date, end: date) -> dict:
         base["end"] = end.isoformat()
     else:
         base.pop("end", None)
+    dated = _merged_dates(members)
+    if dated:
+        _put_dates(base, dated, start)
     return base
 
 
@@ -1558,7 +1636,7 @@ def _mark_weekly(events: list[dict]) -> None:
     """
     for e in events:
         start, end = e.get("start"), e.get("end")
-        if not start or not end or end == start:
+        if not start or not end or end == start or e.get("dates"):
             continue
         try:
             span = (date.fromisoformat(end) - date.fromisoformat(start)).days
@@ -1867,6 +1945,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         print(f"  {len(stale)} listing(s) hidden: their only source is down and "
               f"has not confirmed them in {db.STALE_DAYS} days")
     dicts = mark_cancelled(drop_suppressed([_row_to_dict(r) for r in rows]))
+    _apply_performances(dicts, pages)     # the days a show is really on
     # Times that only the event's own page carries. Before any de-duplication,
     # which compares times.
     details.apply(dicts, pages)

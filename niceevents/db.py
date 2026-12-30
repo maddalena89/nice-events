@@ -10,6 +10,7 @@ Two things matter here:
 from __future__ import annotations
 
 import re
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -107,6 +108,7 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "events.db"
 #: (name, DDL type + default)
 _MIGRATIONS: list[tuple[str, str]] = [
     ("online", "INTEGER DEFAULT 0"),
+    ("showtimes", "TEXT"),                # JSON {day: [times]}, see Event.showtimes
 ]
 
 
@@ -116,7 +118,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if col not in have:
             conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(event_details)")}
-    for col, ddl in (("hours", "TEXT"), ("days", "TEXT"), ("gone", "INTEGER DEFAULT 0")):
+    for col, ddl in (("hours", "TEXT"), ("days", "TEXT"), ("gone", "INTEGER DEFAULT 0"),
+                     ("dates", "TEXT")):
         if col not in have:
             conn.execute(f"ALTER TABLE event_details ADD COLUMN {col} {ddl}")
 
@@ -196,6 +199,10 @@ def _better_title(new: str, old: str) -> str:
     return new if penalty(new) < penalty(old) else old
 
 
+def _shows(ev: Event) -> Optional[str]:
+    return json.dumps(ev.showtimes, sort_keys=True) if ev.showtimes else None
+
+
 def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]:
     """Insert or merge. Returns (added, merged)."""
     now = datetime.utcnow().isoformat(timespec="seconds")
@@ -211,13 +218,13 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
                 """INSERT INTO events
                    (fingerprint,title,start,end,time,town,venue,category,url,note,price,
                     free,image,outdoor,online,source,sources,submitted_by,approved,
-                    first_seen,last_seen)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    first_seen,last_seen,showtimes)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (ev.fingerprint, ev.title, ev.start.isoformat(),
                  ev.end.isoformat() if ev.end else None, ev.time, ev.town, ev.venue,
                  ev.category, ev.url, ev.note, ev.price, int(ev.free), ev.image,
                  int(ev.outdoor), int(ev.online), ev.source, ev.source, ev.submitted_by,
-                 int(ev.approved), now, now),
+                 int(ev.approved), now, now, _shows(ev)),
             )
             added += 1
             continue
@@ -240,7 +247,7 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
         conn.execute(
             """UPDATE events SET
                  title=?, end=?, time=?, venue=?, url=?, note=?, price=?,
-                 free=?, image=?, outdoor=?, category=?, sources=?, last_seen=?
+                 free=?, image=?, outdoor=?, category=?, sources=?, last_seen=?, showtimes=?
                WHERE fingerprint=?""",
             (
                 _better_title(ev.title, row["title"]),
@@ -272,6 +279,7 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
                 ev.category if owns else row["category"],
                 ",".join(sorted(srcs)),
                 now,
+                _shows(ev) if owns else row["showtimes"],
                 ev.fingerprint,
             ),
         )
