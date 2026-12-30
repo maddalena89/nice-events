@@ -1889,6 +1889,12 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         for f in static.iterdir():
             if f.is_file():
                 shutil.copy2(f, out / f.name)
+            elif f.is_dir():
+                # A folder is a page with an address of its own, copied whole:
+                # static/sitehistory/index.html is served at /sitehistory/.
+                # Such a page is not added to the sitemap or linked from the
+                # home page here; it is reachable by its address only.
+                shutil.copytree(f, out / f.name, dirs_exist_ok=True)
 
     # Town and category landing pages — the only URLs on this site that can rank
     # for "brocante Antibes" or "que faire à Nice". See niceevents/landing.py.
