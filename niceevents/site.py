@@ -28,6 +28,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import db
 from .cancellations import mark_cancelled
+from . import lead
 from .suppress import drop_suppressed
 from .noise import drop_noise
 from . import details, geocode
@@ -1368,7 +1369,13 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     aud = audiences(d.get("title"), full, d.get("source"))
     if aud:
         d["aud"] = aud
-    d["note"] = _shorten(full)
+    # Then clean it (lead.py): drop the keyword dump several feeds put in front
+    # of their own sentence, unglue a word welded to the full stop before it,
+    # and throw away the 96 descriptions that say nothing a reader could use —
+    # "Technology", "Grasse", "Exhibition Poetry". That was tolerable while a
+    # description only appeared once you had opened an event; it is not, now
+    # that the first line shows in the list.
+    d["note"] = lead.tidy(_shorten(full), d.get("title") or "")
 
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
 
@@ -2058,6 +2065,9 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         loader=FileSystemLoader(TPL_DIR),
         autoescape=select_autoescape(["html"]),
     )
+    # The row clamps a description to one line and adds its own ellipsis, so a
+    # description the shortener had already cut would end "pas que……".
+    env.filters["trim_ellipsis"] = lambda t: re.sub(r"\s*(…|\.\.\.)$", "", t or "")
     tpl = env.get_template("index.html.jinja")
 
     # Supabase first: it's the only mode a passer-by can use without an account.
