@@ -41,6 +41,7 @@ from . import eventbrite     # noqa: F401  business, tech, conferences
 
 # Not scraped — read back out of our own Supabase table. Everything a human
 # approved in the Table Editor comes in through here.
+from . import opera_nice    # noqa: F401  Opéra Nice Côte d'Azur (own agenda)
 from . import submissions    # noqa: F401  community submissions
 
 __all__ = ["REGISTRY", "Scraper", "HttpScraper", "BrowserScraper"]
