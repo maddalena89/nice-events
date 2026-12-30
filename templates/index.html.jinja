@@ -1342,7 +1342,7 @@ body.view-map::after{display:none}
         <datalist id="townlist"></datalist></div>
       <div class="f-half"><label for="s-venue">Venue *</label>
         <input id="s-venue" name="venue" list="venuelist" required autocomplete="off"
-               placeholder="The place's name, e.g. Paloma Beach" aria-describedby="venue-hint">
+               placeholder="Start typing, or add a new place" aria-describedby="venue-hint">
         <datalist id="venuelist"></datalist>
         {# A live region: this is the amber nudge that catches an address typed
            where a venue name belongs, and it is worth hearing as you type. #}
@@ -3558,11 +3558,54 @@ const FLYER = (() => {
       .filter(v => !addressy(v))
       .sort((a, b) => a.localeCompare(b, "fr"));
     const VENUE_CANON = new Map(VENUES.map(v => [fold(v), v]));
-    VENUES.forEach(v => { const o = document.createElement("option"); o.value = v; dl.appendChild(o); });
 
     // First town each venue was seen in, so a guess can be kept local.
     const VENUE_TOWN = new Map();
     EVENTS.forEach(e => { if (e.venue && !VENUE_TOWN.has(e.venue)) VENUE_TOWN.set(e.venue, e.town); });
+
+    // The suggestions follow the town. All 500-odd venues in one list meant
+    // someone adding an event in Menton was offered places in Nice, which is
+    // noise at best and a wrong venue at worst. The town's own places come
+    // first; everything else stays available underneath, because a venue the
+    // site has only ever seen in one town may well run something in another.
+    // The raw venue strings are not a clean list. Menton alone offers "CASINO
+    // BARRIERE MENTON", "Casino Barrière Menton" and "Casino Barrière Menton,
+    // 2 bis Av. Félix Faure" — one place, three entries — and some rows carry a
+    // town where a venue should be. Suggesting all of that teaches people to
+    // add a fourth spelling, so the list is tidied before it is offered. The
+    // underlying data is untouched; this is only what gets suggested.
+    const vKey = v => fold(v).replace(/,\s*\d.*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+    const nicer = (a, b) => {
+      const caps = x => x === x.toUpperCase() ? 1 : 0;      // ALL CAPS loses
+      if (caps(a) !== caps(b)) return caps(a) - caps(b);
+      return a.length - b.length;                            // then the shortest
+    };
+    const TIDY = (() => {
+      const best = new Map();
+      VENUES.forEach(v => {
+        if (addressy(v)) return;                 // an address is not a name
+        const k = vKey(v);
+        if (!k) return;
+        const cur = best.get(k);
+        if (!cur || nicer(v, cur) < 0) best.set(k, v);
+      });
+      return [...best.values()];
+    })();
+    const fillVenues = () => {
+      const town = $("s-town") ? $("s-town").value.trim() : "";
+      const here = [], rest = [];
+      TIDY.forEach(v => ((town && VENUE_TOWN.get(v) === town) ? here : rest).push(v));
+      const order = town ? here.concat(rest) : TIDY;
+      dl.textContent = "";
+      const frag = document.createDocumentFragment();
+      order.forEach(v => { const o = document.createElement("option"); o.value = v; frag.appendChild(o); });
+      dl.appendChild(frag);
+    };
+    fillVenues();
+    if ($("s-town")) {
+      $("s-town").addEventListener("change", fillVenues);
+      $("s-town").addEventListener("input", fillVenues);
+    }
 
     // They typed an address. If a place we already carry sits on that street,
     // it is very likely the one they mean, so offer it as a single click.
@@ -3581,7 +3624,13 @@ const FLYER = (() => {
 
     const review = () => {
       const v = inp.value.trim();
-      if (!v) { say("", ""); return; }
+      // Say both halves of the deal up front rather than only after typing:
+      // there is a list, and you are not confined to it.
+      if (!v) {
+        say("", "Start typing to pick a place the site already knows &mdash; "
+                + "or just type a new one. Both are fine.");
+        return;
+      }
       if (addressy(v)) {
         const guess = guessFor(v);
         say("warn", "That looks like an address. Put the <b>name</b> of the place here - "
@@ -3598,6 +3647,7 @@ const FLYER = (() => {
     };
 
     inp.addEventListener("input", review);
+    review();        // show the "pick one or add your own" line straight away
     // Snap to the spelling already in use, so "la zonme" and "La Zonme" do not
     // become two venues that never group together.
     inp.addEventListener("blur", () => {
@@ -3742,18 +3792,25 @@ $("sform").addEventListener("submit", async ev => {
 
   btn.disabled = true;
   msg.innerHTML = "Sending…";
+  // Fields added after the table was created. PostgREST rejects the whole
+  // request if the table has not been migrated yet, so if that is what comes
+  // back we send the submission again without them rather than lose it. An
+  // event with no price is worth far more than no event.
+  const LATER_FIELDS = ["price", "free", "repeat"];
+  const post = body => fetch(SB_REST, {
+    method: "POST",
+    headers: {
+      "apikey": SB_KEY,
+      "Authorization": "Bearer " + SB_KEY,
+      "Content-Type": "application/json",
+      "Prefer": "return=minimal",
+    },
+    body: JSON.stringify(body),
+  });
   try {
-    const r = await fetch(SB_REST, {
-      method: "POST",
-      headers: {
-        "apikey": SB_KEY,
-        "Authorization": "Bearer " + SB_KEY,
-        "Content-Type": "application/json",
-        "Prefer": "return=minimal",
-      },
-      // approved/published are deliberately not sent. The RLS policy requires
-      // them to be false, and the column defaults already are.
-      body: JSON.stringify({
+    // approved/published are deliberately not sent. The RLS policy requires
+    // them to be false, and the column defaults already are.
+    const payload = {
         title: g("s-title"),
         start_date: g("s-date"),
         end_date: g("s-end") || null,
@@ -3767,8 +3824,16 @@ $("sform").addEventListener("submit", async ev => {
         free: $("s-free").checked,
         repeat: $("s-repeat").value || "none",
         email: email,
-      }),
-    });
+    };
+    let r = await post(payload);
+    if (!r.ok && r.status === 400) {
+      const t = await r.clone().text();
+      if (LATER_FIELDS.some(f => t.includes(f))) {
+        const trimmed = { ...payload };
+        LATER_FIELDS.forEach(f => delete trimmed[f]);
+        r = await post(trimmed);
+      }
+    }
     if (r.ok) {
       // Snapshot what they typed BEFORE reset, so they can grab a shareable card
       // for the event they just added — the little reward for contributing.
