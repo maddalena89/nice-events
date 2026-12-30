@@ -32,7 +32,8 @@ from .suppress import drop_suppressed
 from .noise import drop_noise
 from . import details, geocode
 from . import landing
-from .models import (DISPLAY_CATEGORIES, _title_key, category_from_type, classify,
+from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_type, classify,
+                     out_of_area,
                      ld_datetime, paris_offset,
                      extra_categories, slugify,
                      weekly_weekdays)
@@ -1107,6 +1108,15 @@ def _assign_slugs(events: list[dict]) -> None:
 
 def _row_to_dict(r: sqlite3.Row) -> dict:
     d = dict(r)
+    # Re-canonicalise the town on the way out, not only on the way in. A town
+    # is written once when the row is created, so adding a spelling to
+    # _TOWN_CANON fixed nothing already stored — and Mandelieu-la-Napoule was
+    # in the browse list four times, splitting 18 events across four entries
+    # that each looked nearly empty. Doing it here heals every row at the next
+    # build instead of waiting for each source to re-publish, which a broken
+    # source never will. canon_town is idempotent.
+    if d.get("town"):
+        d["town"] = canon_town(d["town"])
     d["free"] = bool(d.get("free"))
     d["outdoor"] = bool(d.get("outdoor"))
     d["online"] = bool(d.get("online"))
@@ -1668,12 +1678,32 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     pages = details.load(conn)
     lost = details.unlisted(conn)
     rows = [r for r in rows if r["fingerprint"] not in lost or not details.is_dead(r, pages)]
+    # Listings whose only source is broken and has not confirmed them in three
+    # weeks. Hidden, never deleted: the day the source answers again it brings
+    # them straight back. Without this, 71 Eventbrite listings stayed published
+    # through six days of HTTP 405 — 78 of 79 last confirmed between twelve days
+    # and two months earlier — and if one of them is cancelled or moved the site
+    # keeps advertising it until the date passes.
+    stale = db.stale_from_failing(conn)
+    if stale:
+        rows = [r for r in rows if r["fingerprint"] not in stale]
+        print(f"  {len(stale)} listing(s) hidden: their only source is down and "
+              f"has not confirmed them in {db.STALE_DAYS} days")
     dicts = mark_cancelled(drop_suppressed([_row_to_dict(r) for r in rows]))
     # Times that only the event's own page carries. Before any de-duplication,
     # which compares times.
     details.apply(dicts, pages)
     dicts = [d for d in dicts if not _is_self_guided_only(d)]
     dicts = drop_noise(dicts)            # jobs, fitness classes, trading webinars: noise.py
+    # Somewhere else entirely. The scraper that lets these in now drops them at
+    # the source, but that only helps rows written after the fix, and the source
+    # in question is the one that is broken — so it would never rewrite them.
+    # Applied here, they are gone at the next build.
+    away = [d for d in dicts if out_of_area(d.get("town"))]
+    if away:
+        dicts = [d for d in dicts if not out_of_area(d.get("town"))]
+        print(f"  {len(away)} event(s) dropped: "
+              f"{', '.join(sorted({d['town'] for d in away}))} are outside the 06")
     # Cancelled events stay as their own struck-through row, and must NOT be folded
     # into a collapsed range, or a single cancelled date would disappear into an
     # otherwise-active run of the same event.

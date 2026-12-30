@@ -352,6 +352,26 @@ def category_from_type(type_label: Optional[str]) -> Optional[str]:
 
 # The 06 communes we care about, plus common spelling variants seen in the wild.
 _TOWN_CANON = {
+    # Added 30 Dec 2026. Every one of these was already in the feed under two or
+    # more spellings, and because canon_town falls through to the raw string
+    # when the slug is unknown, each spelling became its own entry in the town
+    # browse list. Mandelieu-la-Napoule was in it FOUR times — "MANDELIEU-LA
+    # NAPOULE", "Mandelieu-la-Napoule", "mandelieu la napoule", "Mandelieu La
+    # Napoule" — splitting 18 events into four entries that each looked nearly
+    # empty, which is what made the list look padded. The slugs already matched;
+    # only the map was missing them.
+    "mandelieu-la-napoule": "Mandelieu-la-Napoule", "mandelieu": "Mandelieu-la-Napoule",
+    "villeneuve-loubet": "Villeneuve-Loubet", "pegomas": "Pégomas",
+    "le-cannet": "Le Cannet", "biot": "Biot", "valbonne": "Valbonne",
+    "mouans-sartoux": "Mouans-Sartoux", "mougins": "Mougins", "opio": "Opio",
+    "vallauris": "Vallauris", "gattieres": "Gattières", "gilette": "Gilette",
+    "cantaron": "Cantaron", "le-rouret": "Le Rouret", "marie": "Marie",
+    "la-tour": "La Tour", "theoule-sur-mer": "Théoule-sur-Mer",
+    "saint-etienne-de-tinee": "Saint-Étienne-de-Tinée",
+    "saint-dalmas-le-selvage": "Saint-Dalmas-le-Selvage",
+    "la-bollene-vesubie": "La Bollène-Vésubie",
+    # A district of Cannes, not a commune of its own.
+    "cannes-la-bocca": "Cannes", "la-bocca": "Cannes",
     "nice": "Nice", "beaulieu-sur-mer": "Beaulieu-sur-Mer", "beaulieu": "Beaulieu-sur-Mer",
     "villefranche-sur-mer": "Villefranche-sur-Mer", "villefranche": "Villefranche-sur-Mer",
     "eze": "Èze", "eze-village": "Èze", "eze-sur-mer": "Èze",
@@ -387,6 +407,29 @@ _CP_HINT = {
     "06810": "Auribeau-sur-Siagne", "06460": "Saint-Vallier-de-Thiey", "06610": "La Gaude",
     "06570": "Saint-Paul-de-Vence",
 }
+
+
+#: Places that are not in the Alpes-Maritimes and keep arriving anyway. Mostly
+#: Eventbrite, whose /d/france--nice/ feeds are a search and not a boundary: on
+#: 30 Dec 2026 the site was carrying a New Year gala in Alba, a Befana cabaret
+#: in La Loggia, shows in Torino, art dating in Milano and a wedding fair in
+#: Sanremo, and Torino, Milano and Sanremo were listed in the site's own list of
+#: browsable Alpes-Maritimes towns. Deliberately a short, explicit deny list and
+#: NOT a whitelist of known communes: the 06 has 163 of them, _TOWN_CANON knows
+#: a fraction, and a whitelist would quietly delete real events in real villages.
+OUT_OF_AREA = {
+    # Italy
+    "torino", "turin", "milano", "milan", "sanremo", "san-remo", "alba",
+    "la-loggia", "cuneo", "genova", "ventimiglia", "bordighera", "imperia",
+    # France, but not the 06
+    "gap", "veynes", "aix-en-provence", "aubagne", "marseille", "toulon",
+    "avignon", "digne-les-bains", "manosque", "briancon",
+}
+
+
+def out_of_area(town: Optional[str]) -> bool:
+    """True when a town is plainly outside the département this site covers."""
+    return bool(town) and slugify(town) in OUT_OF_AREA
 
 
 def canon_town(raw: Optional[str], postcode: Optional[str] = None) -> str:

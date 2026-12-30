@@ -15,6 +15,7 @@ that matter usually also live on Meetup or the organiser's own site.
 """
 from __future__ import annotations
 
+import logging
 import json
 import re
 from datetime import date
@@ -22,7 +23,9 @@ from typing import Iterator, Optional
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from ..models import Event, classify, parse_date, parse_time
+from ..models import Event, classify, parse_date, parse_time, out_of_area
+
+log = logging.getLogger(__name__)
 from .base import BrowserScraper, register
 
 BASE = "https://www.eventbrite.fr"
@@ -103,6 +106,15 @@ class Eventbrite(BrowserScraper):
             elif isinstance(addr, str):
                 town = _txt(addr)
         town = town or "Nice"
+        # These feeds are a SEARCH around Nice, not a boundary. Without this the
+        # site published a New Year gala in Alba, a Befana cabaret in La Loggia,
+        # shows in Torino, art dating in Milano and a wedding fair in Sanremo —
+        # and Torino, Milano and Sanremo appeared in the site's own list of
+        # browsable Alpes-Maritimes towns.
+        if out_of_area(town):
+            log.info("%s: %s is in %s — outside the 06, not published",
+                     self.name, name[:40], town)
+            return None
 
         offers = obj.get("offers")
         if isinstance(offers, list):

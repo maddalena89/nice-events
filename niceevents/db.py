@@ -522,6 +522,53 @@ def upcoming(conn, days: Optional[int] = None, include_pending: bool = False) ->
     return conn.execute(sql, args).fetchall()
 
 
+#: How long a listing may go unconfirmed by a BROKEN source before the site
+#: stops showing it. Deliberately scoped to sources that are currently failing:
+#: a healthy source's stale rows are usually legitimate far-future listings (the
+#: Opera's May programme is confirmed once and then not seen again for months),
+#: and a blanket rule would hide about 245 of those.
+STALE_DAYS = 21
+
+
+def failing_sources(conn) -> set[str]:
+    """Sources whose most recent run did not succeed.
+
+    On 30 Dec 2026 Eventbrite had been answering HTTP 405 for six days running
+    and finding nothing, while 71 of its listings stayed on the site, 78 of 79
+    last confirmed between 12 days and two months earlier and only one of them
+    corroborated by any other source. Nothing expired them: prune_past is
+    date-only, prune_retired is registry-only, and reconcile_dates needs the
+    source to answer.
+    """
+    rows = conn.execute(
+        """SELECT scraper, ok FROM runs r
+           WHERE started_at = (SELECT MAX(started_at) FROM runs
+                               WHERE scraper = r.scraper)"""
+    ).fetchall()
+    return {r["scraper"] for r in rows if not r["ok"]}
+
+
+def stale_from_failing(conn, days: int = STALE_DAYS) -> set[str]:
+    """Fingerprints to hide: only this source carries them, that source is
+    broken, and it has not confirmed them in `days`. Hidden, never deleted —
+    the source coming back must bring them straight back with it."""
+    broken = failing_sources(conn)
+    if not broken:
+        return set()
+    cut = (date.today() - timedelta(days=days)).isoformat()
+    out = set()
+    for r in conn.execute(
+        "SELECT fingerprint, source, sources, last_seen FROM events "
+        "WHERE COALESCE(end, start) >= ? AND last_seen < ?",
+        (date.today().isoformat(), cut),
+    ):
+        names = {n for n in (r["sources"] or r["source"] or "").split(",") if n}
+        names.add(r["source"])
+        if names and names <= broken:        # every source for this row is down
+            out.add(r["fingerprint"])
+    return out
+
+
 def new_since(conn, since_iso: str) -> list[sqlite3.Row]:
     """Events first seen after `since_iso` — the email digest query."""
     return conn.execute(
