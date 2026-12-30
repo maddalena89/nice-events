@@ -92,3 +92,10 @@ Six images, in number order, in two sizes: `screenshots/6.3-inch/` (1206 x 2622,
 6. `06-add.png`
 
 The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the six from them.
+
+## What's New, version 1.1
+
+• Tonight: one tap for everything starting from 18:00
+• A clearer map: each pin shows when, and nearby events share one pin that opens up as you zoom in
+• Saved suggests a few events to get you started
+• Share the app with a friend, from More
