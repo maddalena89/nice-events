@@ -35,6 +35,53 @@ enum DateFilter: Hashable {
     }
 }
 
+/// Several dates can be chosen at once and add up: Tonight and the weekend.
+extension Set where Element == DateFilter {
+    /// Tap one on or off. "30 days" and "Any" already hold the shorter ones, and
+    /// Today holds Tonight, so those replace each other. Never empty: taking the
+    /// last one off goes back to the next 30 days.
+    mutating func toggle(_ f: DateFilter) {
+        if f == .next30 || f == .any { self = [f]; return }
+        if remove(f) == nil {
+            subtract([.next30, .any])
+            if f == .today { remove(.tonight) }
+            if f == .tonight { remove(.today) }
+            insert(f)
+        }
+        if isEmpty { self = [.next30] }
+    }
+
+    /// Days picked on the calendar.
+    var days: [String] {
+        get { compactMap { if case .day(let d) = $0 { d } else { nil } }.sorted() }
+        set {
+            subtract(days.map(DateFilter.day))
+            if !newValue.isEmpty { subtract([.next30, .any]) }
+            formUnion(newValue.map(DateFilter.day))
+            if isEmpty { self = [.next30] }
+        }
+    }
+
+    /// The stretches of days they cover, soonest first.
+    var windows: [DateWindow] {
+        map { DateWindow(range: $0.range, tonight: $0 == .tonight) }
+            .sorted { ($0.range.lowerBound, $0.range.upperBound) < ($1.range.lowerBound, $1.range.upperBound) }
+    }
+}
+
+struct DateWindow {
+    let range: ClosedRange<String>
+    var tonight = false
+
+    /// The first day in here the event is on; nil if it isn't.
+    func day(of e: Event) -> String? {
+        if tonight { return e.tonightTime != nil || e.maybeTonight ? range.lowerBound : nil }
+        guard e.lastDay >= range.lowerBound else { return nil }
+        let d = e.next(from: range.lowerBound).day
+        return d <= range.upperBound ? d : nil
+    }
+}
+
 struct DaySection: Identifiable {
     let day: String
     let events: [Event]
@@ -61,9 +108,10 @@ final class EventStore {
     private(set) var weather: [String: String] = Weather.cached
 
     // Filters
-    var dateFilter: DateFilter = .next30
+    var dateFilters: Set<DateFilter> = [.next30]
     var towns: Set<String> = HomeTown.selection
-    var category: String? = nil
+    /// Any of these; empty means all of them.
+    var categories: Set<String> = []
     var freeOnly = false
     var query = ""
 
@@ -98,7 +146,8 @@ final class EventStore {
     /// the next thirty days is not one day, so those give nothing and the add
     /// sheet keeps its own default.
     var soleDay: Date? {
-        switch dateFilter {
+        guard dateFilters.count == 1 else { return nil }
+        switch dateFilters.first! {
         case .today, .tonight: return Day.date(Day.today)
         case .tomorrow: return Day.date(Day.offset(1))
         case .day(let iso): return Day.date(iso)
@@ -119,10 +168,10 @@ final class EventStore {
     /// Keeps the chosen towns; the date goes back to the default 30 days so
     /// "all the talks" isn't just today's two.
     func showCategory(_ key: String) {
-        category = key
+        categories = [key]
         query = ""
         freeOnly = false
-        dateFilter = .next30
+        dateFilters = [.next30]
         feedPath = []
         closeSheets += 1
         tab = .feed
@@ -150,7 +199,7 @@ final class EventStore {
                 guard words.allSatisfy({ v.search.contains($0) }) else { return nil }
             }
             let kept = v.events.filter { e in
-                if let c = category, !e.tags.contains(c) { return false }
+                if !inCategories(e) { return false }
                 if freeOnly, e.free != true { return false }
                 return true
             }
@@ -191,7 +240,7 @@ final class EventStore {
         case .category(let key): towns = HomeTown.selection; showCategory(key)
         case .tonight, .tomorrow, .weekend:
             resetFilters()
-            dateFilter = link == .tonight ? .tonight : link == .tomorrow ? .tomorrow : .weekend
+            dateFilters = [link == .tonight ? .tonight : link == .tomorrow ? .tomorrow : .weekend]
             feedPath = []
             closeSheets += 1
             tab = .feed
@@ -321,12 +370,12 @@ final class EventStore {
         }
     }
 
-    var activeFilterCount: Int { (category == nil ? 0 : 1) + (freeOnly ? 1 : 0) }
+    var activeFilterCount: Int { categories.count + (freeOnly ? 1 : 0) }
 
     func resetFilters() {
-        dateFilter = .next30
+        dateFilters = [.next30]
         towns = HomeTown.selection
-        category = nil
+        categories = []
         freeOnly = false
         query = ""
     }
@@ -335,11 +384,14 @@ final class EventStore {
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Search ignores the date, so "Tonight" doesn't count while searching.
-    private var isTonight: Bool { dateFilter == .tonight && !isSearching }
+    /// Tonight and nothing else. Search ignores the date, so not while searching.
+    var isOnlyTonight: Bool { dateFilters == [.tonight] && !isSearching }
+
+    /// An event filed under several categories shows for any of them.
+    private func inCategories(_ e: Event) -> Bool { categories.isEmpty || !categories.isDisjoint(with: e.tags) }
 
     private func matches(_ e: Event) -> Bool {
-        if let c = category, !e.tags.contains(c) { return false }
+        if !inCategories(e) { return false }
         if freeOnly, e.free != true { return false }
         if isSearching {
             // Search deliberately ignores town and date: the page opens on
@@ -349,22 +401,37 @@ final class EventStore {
             let hay = searchKeys[e.id] ?? e.searchText
             return words.allSatisfy { hay.contains($0) }
         }
-        if !HomeTown.matches(e, towns) { return false }
-        if isTonight, e.tonightTime == nil, !e.maybeTonight { return false }
-        return true
+        return HomeTown.matches(e, towns)
     }
 
-    private var window: ClosedRange<String> { isSearching ? DateFilter.any.range : dateFilter.range }
+    private var windows: [DateWindow] { isSearching ? [DateWindow(range: DateFilter.any.range)] : dateFilters.windows }
+
+    /// Exactly one day is showing, so a time says more than a date.
+    var isOneDay: Bool {
+        let w = windows
+        return w.allSatisfy { $0.range == w[0].range && $0.range.lowerBound == $0.range.upperBound }
+    }
+
+    /// The day an event is shown under with the dates chosen now.
+    func day(of e: Event) -> String {
+        let w = windows
+        return w.lazy.compactMap { $0.day(of: e) }.first ?? e.next(from: w[0].range.lowerBound).day
+    }
+
+    /// A long run normally sits under "Running now"; one with a showing this
+    /// evening is listed by its time when Tonight is on.
+    private func hasShowTonight(_ e: Event, _ w: [DateWindow]) -> Bool {
+        e.isLongRun && w.contains(where: \.tonight) && e.tonightTime != nil
+    }
 
     /// One-off and short events, grouped under the day they appear on.
     var sections: [DaySection] {
-        let w = window
+        let w = windows
         var byDay: [String: [Event]] = [:]
-        for e in events where (isTonight ? e.tonightTime != nil : !e.isLongRun) && matches(e) {
-            guard e.lastDay >= w.lowerBound else { continue }
-            let shown = e.next(from: w.lowerBound).day
-            guard shown <= w.upperBound else { continue }
-            byDay[shown, default: []].append(e)
+        for e in events where matches(e) {
+            if hasShowTonight(e, w) { byDay[Day.today, default: []].append(e); continue }
+            guard !e.isLongRun, let day = w.lazy.compactMap({ $0.day(of: e) }).first else { continue }
+            byDay[day, default: []].append(e)
         }
         return byDay.keys.sorted().map { day in
             DaySection(day: day, events: byDay[day]!.sorted {
@@ -376,15 +443,19 @@ final class EventStore {
     /// The time to show beside an event on that day. Under "Tonight" it is the
     /// evening showing, even when there is a matinee too.
     func time(of e: Event, on day: String) -> String? {
-        if isTonight, let t = e.tonightTime { return t }
+        if !isSearching, dateFilters.contains(.tonight), day == Day.today, let t = e.tonightTime { return t }
         return e.next(from: day).time
     }
 
     /// Exhibitions, seasons and anything else on for 5+ days.
     var runningNow: [Event] {
-        let w = window
-        return events.filter { $0.isLongRun && !(isTonight && $0.tonightTime != nil) && matches($0) && $0.start <= w.upperBound && $0.lastDay >= w.lowerBound }
-            .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
+        let w = windows
+        return events.filter { e in
+            e.isLongRun && !hasShowTonight(e, w) && matches(e) && w.contains {
+                $0.tonight ? e.maybeTonight : e.start <= $0.range.upperBound && e.lastDay >= $0.range.lowerBound
+            }
+        }
+        .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
     }
 
     var visibleCount: Int { sections.reduce(0) { $0 + $1.events.count } }

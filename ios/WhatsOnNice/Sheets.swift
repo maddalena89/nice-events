@@ -44,11 +44,11 @@ struct TownSheet: View {
     }
 }
 
-/// Categories (the site's 12-box grid), Free, and "Pick a date…".
+/// Categories (the site's 12-box grid), Free, and a calendar. Tick as many
+/// categories and days as you like.
 struct FilterSheet: View {
     @Environment(EventStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var pickedDay = Date()
 
     private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
 
@@ -59,10 +59,10 @@ struct FilterSheet: View {
                 VStack(alignment: .leading, spacing: 22) {
                     Kicker(text: "Category")
                     LazyVGrid(columns: columns, spacing: 6) {
-                        box(title: "All the events", symbol: "square.grid.2x2", on: store.category == nil) { store.category = nil }
+                        box(title: "All the events", symbol: "square.grid.2x2", on: store.categories.isEmpty) { store.categories = [] }
                         ForEach(Category.all, id: \.key) { c in
-                            box(title: c.name, symbol: Category.symbol(for: c.key), on: store.category == c.key) {
-                                store.category = store.category == c.key ? nil : c.key
+                            box(title: c.name, symbol: Category.symbol(for: c.key), on: store.categories.contains(c.key)) {
+                                if store.categories.remove(c.key) == nil { store.categories.insert(c.key) }
                             }
                         }
                     }
@@ -73,11 +73,10 @@ struct FilterSheet: View {
                     .tint(Theme.accent)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Kicker(text: "Pick a date")
-                        DatePicker("Day", selection: $pickedDay, in: Date()..., displayedComponents: .date)
-                            .datePickerStyle(.graphical)
+                        Kicker(text: "Pick dates")
+                        MultiDatePicker("Days", selection: pickedDays, in: Day.calendar.startOfDay(for: Date())...)
+                            .environment(\.calendar, Day.calendar)
                             .environment(\.timeZone, Day.zone)
-                            .onChange(of: pickedDay) { _, d in store.dateFilter = .day(Day.string(d)) }
                     }
                 }
                 .padding(16)
@@ -87,10 +86,20 @@ struct FilterSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Reset") { store.category = nil; store.freeOnly = false; store.dateFilter = .next30 }
+                    Button("Reset") { store.categories = []; store.freeOnly = false; store.dateFilters = [.next30] }
                 }
                 ToolbarItem(placement: .topBarTrailing) { Button("Show \(store.visibleCount)") { dismiss() }.bold() }
             }
+        }
+    }
+
+    private var pickedDays: Binding<Set<DateComponents>> {
+        Binding {
+            Set(store.dateFilters.days.compactMap(Day.date).map {
+                Day.calendar.dateComponents([.calendar, .era, .year, .month, .day], from: $0)
+            })
+        } set: { picked in
+            store.dateFilters.days = picked.compactMap { Day.calendar.date(from: $0) }.map(Day.string)
         }
     }
 

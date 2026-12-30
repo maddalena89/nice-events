@@ -5,7 +5,6 @@ struct FeedScreen: View {
     @State private var showTowns = false
     @State private var showFilters = false
     @State private var showRunning = false
-    @Namespace private var chipGlide
     @State private var mastWidth: CGFloat = 370
 
     var body: some View {
@@ -125,16 +124,16 @@ struct FeedScreen: View {
     }
 
     /// The six date chips fill the width exactly, so none is cut off
-    /// ("Next 30 days" became "30 days" to make room). A day picked in
-    /// Filters shows as a removable line under them.
+    /// ("Next 30 days" became "30 days" to make room). Several can be on at
+    /// once. Days picked in Filters show under them, each removable.
     private var dateChips: some View {
         @Bindable var store = store
         return VStack(alignment: .leading, spacing: 8) {
             ChipRow(spacing: 5) {
                 ForEach(DateFilter.chips, id: \.self) { chip in
-                    let on = store.dateFilter == chip
+                    let on = store.dateFilters.contains(chip)
                     Button {
-                        withAnimation(.snappy(duration: 0.28)) { store.dateFilter = chip }
+                        withAnimation(.snappy(duration: 0.28)) { store.dateFilters.toggle(chip) }
                     } label: {
                         Text(chip.title)
                             .font(Theme.font(14, .bold, relativeTo: .subheadline))
@@ -143,11 +142,7 @@ struct FeedScreen: View {
                             .padding(.horizontal, 4)
                             .frame(maxWidth: .infinity, minHeight: 40)
                             .foregroundStyle(on ? Theme.paper : Theme.ink)
-                            .background {
-                                // The black highlight glides between chips — the one
-                                // piece of motion kept from the site.
-                                if on { Rectangle().fill(Theme.ink).matchedGeometryEffect(id: "chip", in: chipGlide) }
-                            }
+                            .background(on ? Theme.ink : Color.clear)
                             .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
@@ -155,14 +150,22 @@ struct FeedScreen: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
-            if case .day(let d) = store.dateFilter {
-                Button { withAnimation { store.dateFilter = .next30 } } label: {
-                    Label("Only \(Day.label(d, long: true))", systemImage: "xmark.circle.fill")
-                        .font(Theme.font(14, .bold, relativeTo: .subheadline))
-                        .foregroundStyle(Theme.accentText)
+            let days = store.dateFilters.days
+            if !days.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 16) {
+                        ForEach(days, id: \.self) { d in
+                            Button { withAnimation(.snappy(duration: 0.28)) { store.dateFilters.toggle(.day(d)) } } label: {
+                                Label(Day.label(d), systemImage: "xmark.circle.fill")
+                                    .font(Theme.font(14, .bold, relativeTo: .subheadline))
+                                    .foregroundStyle(Theme.accentText)
+                                    .frame(minHeight: 36)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Removes this day")
+                        }
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows the next 30 days again")
             }
         }
     }
@@ -194,7 +197,7 @@ struct FeedScreen: View {
         } else if sections.isEmpty {
             EmptyNote(text: store.isSearching
                       ? "Nothing matches “\(store.query)”."
-                      : store.dateFilter == .tonight
+                      : store.isOnlyTonight
                       ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
                       : "Nothing listed for these filters. Try another day or more towns.",
                       reset: { store.resetFilters() },
