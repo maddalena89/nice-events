@@ -3231,6 +3231,14 @@ function openAdd(pre){
 }
 $("addbtn").onclick = () => openAdd();
 if ($("add-top")) $("add-top").onclick = () => openAdd();
+// whatsonnice.com/#add opens the form. /add/ is a real page that links here, so
+// the one thing this site is for finally has an address someone can paste into
+// a group, a venue can bookmark, and an assistant can quote.
+const openFromHash = () => {
+  if (location.hash === "#add" && !dlg.open) openAdd();
+};
+openFromHash();
+addEventListener("hashchange", openFromHash);
 $("dlg-close").onclick = () => dlg.close();
 // Click the backdrop to dismiss — the dialog element itself fills the whole
 // viewport, so compare against its content box.

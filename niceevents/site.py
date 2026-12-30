@@ -1868,6 +1868,32 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         out=out, when_pages=when_pages,
     )
 
+    # /add/ — a real address for the one thing on this site that could not be
+    # linked, bookmarked, indexed or quoted. The form itself stays in the dialog
+    # on the home page; this page carries the explanation, which is the part
+    # worth indexing, and hands over to it.
+    if base:
+        add_ld = json.dumps({
+            "@context": "https://schema.org",
+            "@type": "WebPage",
+            "name": "Add your event",
+            "url": f"{base}/add/",
+            "description": ("Put any public event in Nice or the Alpes-Maritimes on "
+                            "What's on in Nice. Free, no account, no fee."),
+            "isPartOf": {"@type": "WebSite", "name": SITE_TITLE, "url": base + "/"},
+            "potentialAction": {
+                "@type": "CreateAction",
+                "name": "Add an event",
+                "target": f"{base}/#add",
+            },
+        }, ensure_ascii=False)
+        add_html = env.get_template("add.html.jinja").render(
+            base=base, og_image=f"{base}/og.png", jsonld=_ld_escape(add_ld),
+        )
+        (out / "add").mkdir(parents=True, exist_ok=True)
+        (out / "add" / "index.html").write_text(add_html, encoding="utf-8")
+        extra = list(extra or []) + ["/add/"]
+
     # Sitemap last: it has to name the landing pages, so it cannot be written
     # until they exist. Written here rather than kept in static/ so <lastmod> is
     # the day the site was actually built, which is the only part of it search
