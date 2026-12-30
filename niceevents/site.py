@@ -43,6 +43,14 @@ SITE_TITLE = os.environ.get("SITE_TITLE", "What's on in Nice")
 SUBMIT_ENDPOINT = os.environ.get("SUBMIT_ENDPOINT", "")
 GITHUB_REPO = os.environ.get("GITHUB_REPO", "")  # e.g. "maddalena/nice-events"
 
+#: Tip-jar link shown in the About panel. Blank hides the button. Set it to the
+#: full URL of the page — "https://buymeacoffee.com/<name>", "https://ko-fi.com/<name>"
+#: — and nothing else needs changing. Deliberately a plain link rather than the
+#: platform's embed script, which would be the only third-party JavaScript and
+#: cookies on the site and would make the "no tracking" line in that same panel
+#: untrue.
+COFFEE_URL = os.environ.get("COFFEE_URL", "")
+
 # Supabase. Both of these are baked into the published HTML on purpose — the
 # anon key is an identifier, not a password, and Row Level Security is what
 # actually guards the table (see supabase/schema.sql). The service_role key is
@@ -1840,6 +1848,9 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         poster_ai_url=poster_ai_url,
         poster_ai_key=poster_ai_key,
         source_count=len({(r["source"] or "").split(":")[0] for r in rows}),
+        # The tip jar in the About panel. Empty means no button at all, so the
+        # page never ships a dead link to a page that does not exist yet.
+        coffee_url=COFFEE_URL,
     )
     (out / "index.html").write_text(html, encoding="utf-8")
 

@@ -92,6 +92,41 @@ a{color:var(--accent-text)}
 .about-body p:last-child{margin-bottom:0}
 .about-body a{color:var(--accent-text)}
 .about-body .sign{font-weight:600;color:var(--ink)}
+/* The About panel is the only place that explains the site, so it is built out
+   of the same parts as the site: an opening line in display type, hairline-ruled
+   sections headed with the masthead's uppercase eyebrow, and a colophon of real
+   figures taken from the build rather than typed in by hand and left to rot. */
+.about-lede{font-size:1.5rem;line-height:1.22;letter-spacing:-.028em;font-weight:700;
+  color:var(--ink);max-width:22ch;margin:0 0 4px;text-wrap:balance}
+.about-figs{display:flex;gap:34px;flex-wrap:wrap;border-top:1px solid var(--ink);
+  border-bottom:1px solid var(--ink);padding:13px 0;margin:20px 0 24px}
+.about-figs b{display:block;font-size:29px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.about-figs span{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.about-sec{border-top:1px solid var(--rule);padding-top:15px;margin-top:20px}
+.about-sec h3{font-size:0.6875rem;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--muted);font-weight:600;margin:0 0 9px}
+.about-sign{margin-top:24px;border-top:1px solid var(--ink);padding-top:15px;
+  display:flex;flex-wrap:wrap;gap:14px 20px;align-items:center;justify-content:space-between}
+.about-sign p{font-size:0.8125rem;color:var(--muted);margin:0;max-width:34ch}
+/* Tip jar. A plain link, never their embedded widget: that widget is third-party
+   script and cookies, and this page claims two lines up that the site tracks
+   nobody. The claim is worth more than the convenience. */
+.coffee{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--ink);
+  background:var(--ink);color:var(--paper);padding:10px 15px;font:inherit;font-weight:600;
+  font-size:0.875rem;text-decoration:none;white-space:nowrap}
+.coffee:hover,.coffee:focus-visible{background:var(--accent);border-color:var(--accent);color:#fff}
+/* Announced, never drawn. The tip jar opens a new tab, and a link that moves you
+   somewhere else without saying so is a WCAG 3.2.5 failure — on this site of all
+   sites. Kept as a utility because it is the first of its kind here. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+@media (max-width:560px){
+  .about-lede{font-size:1.125rem;max-width:none}
+  .about-figs{gap:24px;margin:16px 0 20px}
+  .about-figs b{font-size:23px}
+  .about-sign{display:block}
+  .about-sign .coffee{margin-top:14px;width:100%;justify-content:center}
+}
 h1{font-size:clamp(58px,12.5vw,168px);line-height:.83;letter-spacing:-.05em;font-weight:800;margin:26px 0 0;text-transform:uppercase}
 h1 em{font-style:normal;color:var(--accent)}
 /* The town in the title is a little slot machine: swipe or tap it and it spins
@@ -1249,33 +1284,70 @@ body.view-map::after{display:none}
   <div class="dlg-head">
     <div>
       <h2 id="about-title">About</h2>
-      <p>A little passion project for Nice &amp; the 06.</p>
+      <p>Everything on in Nice and the Alpes-Maritimes, gathered every morning.</p>
     </div>
     <button class="dlg-x" id="about-close" aria-label="Close">✕</button>
   </div>
   <div class="dlg-body about-body">
-    <p>Hello! <b>What's on in Nice</b> is a little passion project, made by one
-       person who loves this place and wanted all the good things happening around
-       Nice and the Alpes-Maritimes gathered into one calm spot.</p>
-    <p>Because it's all a bit scattered, isn't it? A poster in a café window, a
-       Facebook event, a tourist-office page, a museum's own site. So every day
-       this little site goes around, gathers it all up, tidies it, and always
-       points you back to the lovely people actually putting things on.</p>
-    <p>It's free, there are no ads, and every listing sends you to the source. Spot
-       something missing? <b>Add it.</b> Nothing appears automatically; a real
-       person gives new additions a friendly once-over first. And if you walk past
-       a poster, just snap it and the site will try to fill in the details for you.</p>
-    <p>A weekly email of what's new is on the way. Want to be first to get it?
-       <button type="button" class="linklike" id="hello-open">Say hi</button> and
-       you're on the list. One email a week, nothing else, unsubscribe in a click.</p>
-    <p>Run one of the sites or venues listed here and would rather not be included?
-       <button type="button" class="linklike" id="source-open2">Just say so</button>
-       and you're out, same day, no explanation needed. What little data this site
-       holds, and why, is in the <a href="/privacy.html">privacy notice</a>.</p>
-    <p>There's also a free <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>, with the same events.</p>
-    <p>There's a pick of the weekend on
-       <a href="https://www.instagram.com/whatsonnice/">Instagram, @whatsonnice</a>.</p>
-    <p class="sign">Made with love in Nice. 💙</p>
+    <p class="about-lede">There is plenty on in Nice. Finding it is the problem.</p>
+
+    <div class="about-figs">
+      <div><b>{{ stats.total }}</b><span>Events listed</span></div>
+      <div><b>{{ source_count }}</b><span>Sources read</span></div>
+      <div><b>{{ stats.towns }}</b><span>Towns</span></div>
+    </div>
+
+    <div class="about-sec">
+      <h3>What this is</h3>
+      <p>The listings are scattered: a tourist-office page here, a museum's own site
+         there, a ticketing platform, a Facebook event, a poster in a caf&eacute;
+         window. Checking twenty of them every week is nobody's idea of a good
+         evening. This site checks them every morning instead, and puts what comes
+         back in one place.</p>
+    </div>
+
+    <div class="about-sec">
+      <h3>How it works</h3>
+      <p>It reads its sources, tidies what they give it, and always links out to
+         whoever is actually putting the event on. No ads, no tracking, no account,
+         nothing for sale. When a listing looks wrong it is usually the tidying that
+         went wrong, so
+         <button type="button" class="linklike" id="bug-open2">tell me</button>
+         and it gets fixed.</p>
+    </div>
+
+    <div class="about-sec">
+      <h3>Add something</h3>
+      <p>Spotted a gap?
+         <button type="button" class="linklike" id="add-open2">Add it</button> &mdash;
+         nothing goes up on its own, someone reads it first. And if you walk past a
+         poster, photograph it: the details get filled in for you.</p>
+    </div>
+
+    <div class="about-sec">
+      <h3>Run one of these places?</h3>
+      <p>Listed here and would rather not be?
+         <button type="button" class="linklike" id="source-open2">Say so</button>
+         and you're out the same day, no reasons required. What little this site
+         stores, and why, is in the <a href="/privacy.html">privacy notice</a>.</p>
+    </div>
+
+    <div class="about-sec">
+      <h3>Elsewhere</h3>
+      <p>A free <a href="https://apps.apple.com/app/id6849239699">iPhone app</a>, with
+         the same events. A pick of the weekend on
+         <a href="https://www.instagram.com/whatsonnice/">Instagram</a>. A weekly email
+         is coming &mdash; <button type="button" class="linklike" id="hello-open">say
+         hi</button> and you're on the list for it.</p>
+    </div>
+
+    <div class="about-sign">
+      <p>Made in Nice by one person who got tired of looking.</p>
+{%- if coffee_url %}
+      <a class="coffee" href="{{ coffee_url }}" target="_blank" rel="noopener noreferrer">
+        Buy me a coffee<span class="sr-only"> (opens in a new tab)</span></a>
+{%- endif %}
+    </div>
   </div>
 </dialog>
 
@@ -3052,6 +3124,8 @@ if ($("bug-top"))    $("bug-top").onclick    = () => openMsg("bug");
 if ($("hello-open")) $("hello-open").onclick = () => { aboutDlg.close(); openMsg("hello"); };
 if ($("source-open"))  $("source-open").onclick  = () => openMsg("source");
 if ($("source-open2")) $("source-open2").onclick = () => { aboutDlg.close(); openMsg("source"); };
+if ($("bug-open2")) $("bug-open2").onclick = () => { aboutDlg.close(); openMsg("bug"); };
+if ($("add-open2")) $("add-open2").onclick = () => { aboutDlg.close(); dlg.showModal(); };
 $("msg-close").onclick = () => msgDlg.close();
 msgDlg.addEventListener("click", e => {
   const r = msgDlg.getBoundingClientRect();
