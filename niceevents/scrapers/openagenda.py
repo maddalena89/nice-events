@@ -23,6 +23,7 @@ Two honest caveats, written down so nobody's surprised:
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import date, datetime
@@ -92,6 +93,46 @@ def _iso_time(s: Optional[str]) -> Optional[str]:
     return None if hhmm == "00:00" else hhmm      # midnight == "no time given"
 
 
+def _showtimes(raw) -> Optional[dict]:
+    """{day: [start times]} from `timings`, the one field that says which days an
+    event really happens. firstdate/lastdate turned an every-other-Sunday comedy
+    night into four months of daily shows (25 Dec 2026). None for a one-day event."""
+    try:
+        slots = json.loads(raw) if isinstance(raw, str) else (raw or [])
+    except ValueError:
+        return None
+    out: dict[str, set] = {}
+    for s in slots if isinstance(slots, list) else []:
+        b = _local(s.get("begin")) if isinstance(s, dict) else None
+        if b:
+            t = b.strftime("%H:%M")
+            out.setdefault(b.date().isoformat(), set()).update([] if t == "00:00" else [t])
+    return {d: sorted(ts) for d, ts in sorted(out.items())} if len(out) > 1 else None
+
+
+def _category(title: str, kw: str, venue: Optional[str], desc: str) -> str:
+    """What an event is: from its title, then its keywords, then where it is held,
+    and the description only as a last resort. Poured in together, a comedy whose
+    blurb says "danse" was a dance night.
+
+    The place is the weak one of the four, in two ways. A title can end in it
+    ("Jeanjass @ Théâtre Lino Ventura"), so whatever follows "@" is not read as
+    part of the title. And a theatre hosts concerts too: when the place says
+    stage and the blurb says concert, it is a concert. Jeanjass, ZZ Top and Julian
+    Marley had all been filed as plays (30 Dec 2026).
+    """
+    def first(*parts):
+        return next((c for c in (classify(x) for x in parts if x) if c != "autre"), "autre")
+
+    cat = first(title.split(" @ ")[0], kw)
+    if cat != "autre":
+        return cat
+    place, blurb = first(venue), first(desc)
+    if place == "scene" and blurb == "concert":
+        return "concert"
+    return place if place != "autre" else blurb
+
+
 def _text(v) -> str:
     if isinstance(v, list):
         v = " ".join(str(x) for x in v)
@@ -123,7 +164,7 @@ class OpenAgenda(HttpScraper):
     #: Only take the fields we use — smaller responses, faster paging.
     SELECT = ",".join([
         "title_fr", "description_fr", "keywords_fr", "canonicalurl",
-        "firstdate_begin", "lastdate_end",
+        "firstdate_begin", "lastdate_end", "timings",
         "location_name", "location_address", "location_city",
         "location_postalcode", "location_department",
     ])
@@ -197,7 +238,7 @@ class OpenAgenda(HttpScraper):
         venue = _text(rec.get("location_name")) or None
         kw = _text(rec.get("keywords_fr"))
         desc = _text(rec.get("description_fr"))
-        cat = classify(title, kw, desc, venue or "")
+        cat = _category(title, kw, venue, desc)
 
         note_bits = [b for b in (_iso_time(rec.get("firstdate_begin")), kw, desc) if b]
 
@@ -212,4 +253,5 @@ class OpenAgenda(HttpScraper):
             url=_text(rec.get("canonicalurl")) or None,
             note=" · ".join(note_bits)[:400] or None,
             source=self.name,
+            showtimes=_showtimes(rec.get("timings")),
         )

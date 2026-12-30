@@ -375,6 +375,21 @@ def on_day(e: dict, day: str) -> bool:
 _on_day = on_day        # the name the rest of this module has always used
 
 
+def _time_on(e: dict, day: str) -> str:
+    return ((e.get("showtimes") or {}).get(day) or [e.get("time") or ""])[0]
+
+
+def _placed(e: dict, days: list[str]) -> Optional[dict]:
+    """The event as a page about `days` should list it, or None if it is not on.
+    A show with set dates sits under the first of ITS dates in that window."""
+    on = [d for d in days if _on_day(e, d)]
+    if not on:
+        return None
+    if e.get("dates") or e.get("days"):
+        return {**e, "start": on[0], "time": _time_on(e, on[0])}
+    return e
+
+
 def collect_when(events: list[dict], today: Optional[date] = None) -> list[dict]:
     """The when-pages, with the events each one is about.
 
@@ -384,22 +399,24 @@ def collect_when(events: list[dict], today: Optional[date] = None) -> list[dict]
     today = today or date.today()
     t = today.isoformat()
     sat, sun = _weekend(today)
-    week_end = (today + timedelta(days=7)).isoformat()
+    week = [(today + timedelta(days=i)).isoformat() for i in range(8)]
     live = [e for e in events if not e.get("online") and not e.get("cancelled")]
+
+    def on(days, keep=lambda e: True):
+        placed = (_placed(e, days) for e in live)
+        return [e for e in placed if e and keep(e)]
 
     def pick(key):
         if key == "tonight":
-            return [e for e in live if _on_day(e, t) and (e.get("time") or "") >= EVENING_FROM]
+            return on([t], lambda e: _time_on(e, t) >= EVENING_FROM)
         if key == "today":
-            return [e for e in live if _on_day(e, t)]
+            return on([t])
         if key == "weekend":
-            return [e for e in live if _on_day(e, sat) or _on_day(e, sun)]
+            return on(sorted({sat, sun}))
         if key == "week":
-            return [e for e in live if e.get("start", "") <= week_end
-                    and (e.get("end") or e.get("start", "")) >= t]
+            return on(week)
         if key == "free":
-            return [e for e in live if e.get("free") and e.get("start", "") <= week_end
-                    and (e.get("end") or e.get("start", "")) >= t]
+            return on(week, lambda e: e.get("free"))
         return []
 
     out = []

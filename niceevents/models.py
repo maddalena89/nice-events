@@ -57,7 +57,9 @@ DISPLAY_CATEGORIES = {
 #     rave.
 # Entries are (pattern, category), or (pattern, category, "cased") for the rare
 # rule that must see the text as it was written. Everything else is matched
-# against a lowercased, accent-stripped haystack.
+# against a lowercased, accent-stripped haystack. A third kind, (pattern,
+# category, "first"), files an event like any other rule but never adds its
+# category as a second one: see _FIRST_ONLY.
 _CATEGORY_RULES: list[tuple] = [
     (r"vide[- ]grenier|brocante|braderie|bourse|vide[- ]dressing|vide[- ]maison|chiner", "brocante"),
     # "\bbal\b", not "bal\b": without the leading boundary it matched the end of
@@ -71,14 +73,27 @@ _CATEGORY_RULES: list[tuple] = [
     # breakdance all survive — it is the French -ndance ending that is wrong.
     (r"\bmilonga|\btango|\bpractica\b|\bbal\b|guinguette|salsa|bachata|kizomba|zouk|"
      r"swing|lindy|charleston|balboa|danse|(?<!n)dance|soir[ée]es? latin|latino|latina", "danse"),
-    (r"exposition|\bexpo\b|vernissage|exhibition|galerie|\bgallery\b|rétrospective|"
+    # An evening of film music is a concert, and an ice show is a stage show.
+    # No category of their own for films: Maddalena kept the grid at 12 boxes
+    # (30 Dec 2026), so a screening stays where it was, mostly "Clubs & other".
+    (r"musiques? de films?", "concert"),
+    (r"holiday on ice", "scene"),
+    # Stand-up, magic, puppets: a stage, whatever the blurb goes on to mention.
+    (r"stand[- ]?up|comedy (?:club|show|night|week)|english comedy|humoriste|one[- ](?:wo)?man[- ]show|"
+     r"seule?s? en sc[èe]ne|caf[ée][- ]th[ée][âa]tre|match d.impro|marionnett", "scene"),
+    # "Palais des Expositions" is a building; most of what is on there is not one.
+    (r"(?<!palais des )exposition|\bexpo\b|vernissage|exhibition|galerie|\bgallery\b|rétrospective|"
      r"retrospective|collection permanente", "expo"),
     # Nightlife → Clubs & other. Kept separate from live music.
     # "\btechno\b": bare "techno" filed "Digital Support in Valdeblore", a
     # digital-help session at a mairie annexe, as nightlife, via "technology".
     (r"\bdj\b|dj set|clubbing|night ?club|bo[iî]te de nuit|\btechno\b|\bhouse\b|\belectro\b|\brave\b|"
      r"after[\s-]?party|club night|soir[ée]e club|ap[ée]ro club|warehouse", "autre"),
-    (r"concert|jazz|live music|musique live|orchestre|philharmoni|chorale|r[ée]cital|fanfare|"
+    # No bare "symphoni": the one thing it caught was "Nosferatu, eine Symphonie
+    # des Grauens" at the Cinémathèque, a film. "symphony", "orchestre" and
+    # "philharmoni" below already cover the concerts.
+    (r"concert|jazz|[àa] la bougie|candlelight|\btribute\b|gospel|live music|musique live|"
+     r"orchestre|philharmoni|chorale|r[ée]cital|fanfare|"
      r"blues|reggae|lyrique|art lyrique|chant lyrique|festival de musique|"
      # English, for the sources that publish in it
      r"classical music|chamber music|symphony|big band|\bchoir\b|\brecital\b|"
@@ -128,7 +143,12 @@ _CATEGORY_RULES: list[tuple] = [
     # Brocantes & fêtes because they were held in a Salle des Fêtes, while the
     # other 50 were not. The hall is not the event.
     (r"marché|market|(?<!salle des )fête|festa|foire|festin|procession|feu d'artifice|carnaval|carnival|"
-     r"transhumance|\bno[ëe]l\b|\bchristmas\b|village de no[ëe]l|f[ée]erie", "marche"),
+     r"transhumance", "marche"),
+    # The season, on a line of its own and marked "first": it can decide where an
+    # event is filed, exactly as before, but it never adds Brocantes & fêtes as a
+    # SECOND category. "Concert de Noël" is a concert and only that; a bare
+    # "Féerie de Noël" is a fête. See extra_categories().
+    (r"\bno[ëe]l\b|\bchristmas\b|village de no[ëe]l|f[ée]erie", "marche", "first"),
     # Sport, named precisely. Three words used to drag in things that are not
     # sport at all (23 Sep 2026): "compétition" made a short-film festival's
     # competitions Sport, "marathon" did the same to a writing meetup's "Table
@@ -147,6 +167,18 @@ _CATEGORY_RULES: list[tuple] = [
      r"\brun\b|fun run|\brace\b|hiking|\bhike\b|\bski\b|skiing|snowboard|climbing|"
      r"swimming|football|basketball|handball|\brugby\b|\btennis\b|\bgolf\b|equestrian|"
      r"horse (?:racing|riding|meeting)|regatta|sailing|\bsurf|kayak|paddle", "sport"),
+]
+
+
+#: Tried only when nothing above matched, and never used to add a second category:
+#: "Concert de Noël" is a concert, but a bare "Féerie de Noël" is a fête, not
+#: "Clubs & other".
+_FALLBACK_RULES: list[tuple[str, str]] = [
+    (r"\bcontes?\b|\bcontees?\b|storytelling|\bclowns?\b|\bmagie\b", "scene"),
+    (r"(?<!village de )\bno[ëe]l\b|christmas|nativity|santa claus|fireworks|village fair|funfair|luna park|"
+     r"new year'?s day|bavarian|video.?mapping", "marche"),
+    (r"\bski\b|snowboard|snowscoot|snowshoe|sledding|\bluge\b|horse ?racing|hippique|climbing|\bgrimpe\b|"
+     r"sailing|\bswimming\b|skating|patinoire|zip ?line|tennis|\bgolf\b|regatta", "sport"),
 ]
 
 
@@ -201,6 +233,10 @@ _COMPILED_RULES = [
     (re.compile(strip_accents(rule[0])), rule[1], len(rule) > 2 and rule[2] == "cased")
     for rule in _CATEGORY_RULES
 ]
+#: Rules that may file an event but never add a second category to one.
+_FIRST_ONLY = {rx for (rx, _cat, _cased), rule in zip(_COMPILED_RULES, _CATEGORY_RULES)
+               if len(rule) > 2 and rule[2] == "first"}
+_COMPILED_FALLBACK = [(re.compile(strip_accents(p)), cat) for p, cat in _FALLBACK_RULES]
 
 
 # --------------------------------------------------------------- junk filter
@@ -263,6 +299,8 @@ def extra_categories(title: Optional[str], primary: str) -> list[str]:
     out: list[str] = []
     for rx, cat, cased in _COMPILED_RULES:
         c = "marche" if cat == "brocante" else cat      # same fold as the chips
+        if rx in _FIRST_ONLY:                           # Christmas alone adds nothing
+            continue
         if c != primary and c not in out and rx.search(kept if cased else hay):
             out.append(c)
     return out
@@ -281,6 +319,9 @@ def classify(*parts: Optional[str]) -> str:
     hay = kept.lower()
     for rx, cat, cased in _COMPILED_RULES:
         if rx.search(kept if cased else hay):
+            return cat
+    for rx, cat in _COMPILED_FALLBACK:
+        if rx.search(hay):
             return cat
     return "autre"
 
@@ -685,6 +726,9 @@ class Event:
     online: bool = False
     submitted_by: Optional[str] = None      # set for community submissions
     approved: bool = True                   # submissions land False until reviewed
+    #: {"2026-12-27": ["17:30"]}: every single performance, when the source states
+    #: them. `start`/`end` alone say a show is on every day in between.
+    showtimes: Optional[dict] = None
     fingerprint: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
