@@ -745,7 +745,11 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     and a spelling correction would land with no count beside it. */
  .bar.searching ~ .viewrow .tally{position:static;width:auto;height:auto;margin:0 0 4px;
    overflow:visible;clip:auto;clip-path:none;white-space:normal}
- .qtip{margin:-2px 0 10px;font-size:0.75rem}
+ /* No margin here: the touch rule above raises the padding to make a 44px
+    target and absorbs it with a negative margin, and this block — later in the
+    sheet, same specificity — used to win on exactly the phones that get the
+    taller padding. */
+ .qtip{font-size:0.75rem}
  /* The touch target grows upwards, not sideways: horizontal padding on an
     inline button pushes the comma after it away from the word. */
  #onnow{display:flex}
@@ -1216,9 +1220,10 @@ body.view-map::after{display:none}
 {% if search_tips %}<p class="qtip" id="qtip">Try{% for w in search_tips %}{% if not loop.first %}{{ " or" if loop.last else "," }}{% endif %}
   <button type="button">{{ w }}</button>{% endfor %}.</p>{% endif %}
 {#- Where a spelling correction speaks. Its own element rather than rewriting
-    #qtip, whose words are server-rendered. aria-hidden on the sentence, because
-    the same words go into #tally, which is role="status" — two live regions
-    would announce every keystroke twice. The button keeps its own label. #}
+    #qtip, whose words are server-rendered. #qfix says the sentence and #tally
+    says the count: one live region each, neither repeating the other. The
+    sentence used to be aria-hidden here and copied into #tally instead, which
+    printed it twice on a phone once the phone's count became visible. #}
 <p class="qtip" id="qfix" role="status" hidden></p>
 <div class="cats" id="cats"></div>
 <div class="viewrow">
@@ -2057,12 +2062,16 @@ const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"")
 // (13) and cabaret (12) — "bar" returned 91 listings with the word in only 27.
 // The spaces also retire the hyphen, which nobody types: "villefranche sur mer"
 // found 0 of the 8 Villefranche events, "saint jean" 2 of 34.
-// \p{L}\p{N} rather than a-z0-9: stripping everything else turned a query in
-// any other script into no query at all, so typing "концерт" quietly showed
-// the ordinary 30-day feed with nothing on screen saying the words had been
-// thrown away. Now they index and match like any others, and find nothing when
-// there is nothing — which is at least the truth.
-const words = s => " " + fold(s).replace(/[^\p{L}\p{N}]+/gu," ").trim() + " ";
+// a-z0-9 plus the scripts that are whole words in another alphabet. \p{L}
+// alone kept everything a Unicode letter, including the odd letterlike glyph
+// fold() does not know: "Skip the Awꓘward smalltalk" indexed as one word
+// "awꓘward" and stopped answering a search for "ward". Plain a-z0-9 was the
+// old rule and threw away a query in any other script altogether, so typing
+// "концерт" showed the ordinary feed as if nothing had been typed.
+const SCRIPTS = "\u0370-\u04FF\u0590-\u06FF\u0E00-\u0E7F"   // greek, cyrillic, hebrew, arabic, thai
+  + "\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF";  // kana, CJK, hangul
+const WORDSPLIT = new RegExp(`[^a-z0-9${SCRIPTS}]+`, "gu");
+const words = s => " " + fold(s).replace(WORDSPLIT, " ").trim() + " ";
 // One row per place, from venues.py. Parsed here rather than down in the venues
 // section because kindName() below reads it during the first render.
 const VENUE_ROWS = JSON.parse(document.getElementById("venuedata").textContent);
@@ -2146,7 +2155,10 @@ for(const k in KINDS){ const c=KINDS[k];
   c.ask=(c.ask||"").split(" ").filter(Boolean);
   c.tag=(c.tag||"").split(" ").filter(Boolean);
   c.venues=(c.venues||"").split("|").filter(Boolean); }
-const KINDASK = {};                 // a typed word -> the kind it names
+// Object.create(null), not {}: with a plain object, searching "constructor"
+// read Object.prototype.constructor, KINDS[<function>] came back undefined and
+// render() threw — the page silently kept the previous query's listings.
+const KINDASK = Object.create(null);                 // a typed word -> the kind it names
 for(const k in KINDS) for(const a of KINDS[k].ask) if(!(a in KINDASK)) KINDASK[a]=k;
 // Appended to a haystack as markers — "~bar" — so an ordinary search cannot hit
 // them by accident: " bar" is not inside " ~bar ".
@@ -2183,7 +2195,20 @@ const catWords = t => (CATNAME[t] || t).split(/[^a-zA-ZÀ-ÿ0-9]+/)
 // and the address was deciding the kind — "château" returned a show at "Maison
 // de la Création Place du Château", "église" a latino party on "Avenue de
 // l'Église Saint-Christophe".
-const kindName = e => (e.venueKey && VENUE_NAME[e.venueKey]) || e.venue || "";
+// Where a listing has no venueKey — 356 of them, from sources that pack the
+// address into the venue field — the raw field is all there is, and reading a
+// kind off it let the ADDRESS decide: "Avenue de l'Église Saint-Christophe"
+// answered a search for churches with a latino party, and "Maison de la
+// Création Place du Château" answered one for castles. A field that opens
+// like an address names no place, so it names no kind either. (The words are
+// still INDEXED — an address that says église is a true thing about the
+// listing — they just no longer make it a church.)
+const ADDRESSY = /^(\d|avenue|av|boulevard|bd|rue|route|chemin|place|quai|promenade|allee|allees|impasse|traverse|montee|corniche|lieu dit|depart|parking|face|devant|angle)\b/;
+const kindName = e => {
+  if(e.venueKey && VENUE_NAME[e.venueKey]) return VENUE_NAME[e.venueKey];
+  const raw = (e.venue || "").trim();
+  return ADDRESSY.test(fold(raw).replace(/[^a-z0-9 ]+/g, " ").trim()) ? "" : raw;
+};
 const hay = e => e._hay || (e._hay = words(
   `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(catWords).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
   + kindMarks(kindName(e), tagsOf(e)));
@@ -2194,7 +2219,7 @@ const hay = e => e._hay || (e._hay = words(
 // fixes "bar...", which returned 0 where "bar" returns 70.
 // Same character class as words() above, or a query in another script is
 // discarded here instead and the search silently does nothing.
-const qwords = s => fold(s).replace(/[^\p{L}\p{N}]+/gu," ").trim().split(" ").filter(Boolean);
+const qwords = s => fold(s).replace(WORDSPLIT, " ").trim().split(" ").filter(Boolean);
 // A typed word that NAMES a kind matches the kind, or itself as a whole word —
 // not as the start of one. That is the difference between a search for "bar"
 // returning bars and returning Casino Barrière, Malongo Atelier Barista and
@@ -2206,10 +2231,28 @@ const qwords = s => fold(s).replace(/[^\p{L}\p{N}]+/gu," ").trim().split(" ").fi
 // cinéma" at the Bibliothèque Ariane dropped out. Asking the whole family
 // reunites jardin with jardins and cine with cinéma without reopening the hole
 // that let "bar" find baroque.
+// Two words are the same word if one spells the start of the other, from four
+// letters on: cine/cinéma, jardin/jardins, film/films, plage/plages. Matching
+// EVERY sibling in a kind's `ask` list instead — which is what this did at
+// first — made "plage" return nine stand-up shows from the "Les Plages du
+// Rire" tour, "club" return Father Christmas's letterbox (club.ask holds
+// "boîte") and "market" return five guided walks (market.ask holds "marche").
+const sameWord = (a, t) => a.length >= 4 && t.length >= 4
+  && (a.startsWith(t) || t.startsWith(a));
+// An English plural whose singular IS in the listings. The matcher works on
+// word starts, which handles "jardin" finding "jardins" but not the other way
+// round, so "matches" found nothing at all and the corrector offered 102 flea
+// markets ("marches") instead of the eleven fixtures the feed holds.
+const stem = t => {
+  const s = /(ch|sh|s|x|z)es$/.test(t) ? t.slice(0, -2)
+          : /[^s]s$/.test(t) ? t.slice(0, -1) : "";
+  return s.length >= 4 ? s : "";
+};
 const hits = (h, t) => {
   const k = KINDASK[t];
-  if(!k) return h.includes(" " + t);
-  return h.includes(" ~" + k + " ") || KINDS[k].ask.some(a => h.includes(" " + a + " "));
+  if(!k) return h.includes(" " + t) || (stem(t) && h.includes(" " + stem(t)));
+  return h.includes(" ~" + k + " ") || h.includes(" " + t + " ")
+    || KINDS[k].ask.some(a => sameWord(a, t) && h.includes(" " + a + " "));
 };
 const matchQ = (e, qs) => { const h = hay(e); return qs.every(t => hits(h, t)); };
 // ---------- "bap" is "bar" ----------
@@ -2314,6 +2357,9 @@ let spellOff = "";          // the query the visitor said to leave alone
 // grid used to re-derive them from the box, so with "pud" showing "Showing pub"
 // over 118 listings, the Venues tab underneath read "0 venues".
 let qUsed = [];
+// The correction the line is showing, so its button knows which of the two
+// things it is: accept the suggestion, or refuse the one already applied.
+let shownFix = null;
 
 
 // Time of day. An event with no time given cannot be promised for the evening,
@@ -2418,21 +2464,25 @@ function render(){
     const raw = bare(qw);
     if(!SP && raw < 5) spellBuild();
     const c = raw < 5 ? spellQuery(qw) : null;
-    // Trigger 2 — a thin result rather than none — may only change a word that
-    // is NOT in the listings at all. "bap" is a prefix of Baptiste but never a
-    // whole word, so it still qualifies; "horse", "valerie", "concertos",
-    // "marine" and the other 43 words that appear once or twice no longer do.
-    const unknown = c && c.every((w, i) => w === qw[i] || !SP.df.has(qw[i]));
-    const kindsOnly = c && c.every((w, i) => w === qw[i] || (w in KINDASK));
-    if(c && (!raw || (kindsOnly && unknown))){
-      // `kept` is how many the words as typed really do find, so the sentence
-      // can say which of the two cases this is instead of claiming "nothing"
-      // over a list the visitor can reach in one click. The win is judged on
-      // `seen` — what the chips and audience leave standing — not on pick().
-      if(seen(c) && (!raw || bare(c) >= raw * 3)){ fixed = {words: c, kept: raw}; wide = pick(c); }
+    // A correction REPLACES the search only when the words as typed find
+    // nothing at all. When they find something — even one listing — the page
+    // keeps it and merely OFFERS the other spelling.
+    //
+    // Guessing in that second case was the whole trouble. Any rule for "is
+    // this a real word?" gets it wrong: a gate on the word appearing in the
+    // listings buried the Conservatory Teachers' Concert under nineteen
+    // beaches for "teach", and the one bass gig in the feed under 128 bars for
+    // "bass" — 115 words in all, "bap" indistinguishable from any of them,
+    // since all of them are a prefix of something and a whole word nowhere.
+    // Offering instead of replacing needs no such rule: nothing is ever
+    // buried, and the visitor decides in one click.
+    if(c && seen(c) && (!raw || bare(c) >= raw * 3)){
+      if(raw) fixed = {words: c, offer: true, count: seen(c)};
+      else { fixed = {words: c, offer: false}; wide = pick(c); }
     }
   }
-  qUsed = fixed ? fixed.words : qw;
+  qUsed = fixed && !fixed.offer ? fixed.words : qw;
+  shownFix = fixed;
   // Down here rather than beside the other bar state above: `freeOnly` and
   // `tod` are `const`s declared partway through this function, and reading one
   // earlier is a temporal dead zone — render() threw on every keystroke.
@@ -2452,14 +2502,23 @@ function render(){
     // cases, and in the case the thin trigger exists for it was false: bap
     // finds three Jean-Baptiste listings, which the button next to it shows.
     const shown = esc(fixed.words.join(" "));
-    const said = fixed.kept
-      ? `Showing <b>${shown}</b>. <b>${esc(typed)}</b> finds ${fixed.kept}.`
+    // Both sentences are about the list on screen. The offer counts with
+    // `seen`, so the number beside it is what the click really gives: counting
+    // on the unfiltered feed promised "Show the 3 for bap" and, with Free only
+    // ticked, delivered none.
+    const said = fixed.offer
+      ? `Did you mean <b>${shown}</b>?`
       : `Nothing for <b>${esc(typed)}</b>. Showing <b>${shown}</b>.`;
     // The button's accessible name must CONTAIN its visible text (WCAG 2.5.3),
     // or speech control cannot act on what it says.
-    const label = fixed.kept ? `Show the ${fixed.kept} for ${typed}` : `Search ${typed} anyway`;
-    $("qfix").innerHTML = `<span>${said}</span> `
-      + `<button type="button">${esc(label)}</button>`;
+    const label = fixed.offer
+      ? `Show the ${fixed.count} for ${fixed.words.join(" ")}`
+      : `Search ${typed} anyway`;
+    const html = `<span>${said}</span> <button type="button">${esc(label)}</button>`;
+    // Only when it changes: #qfix is role="status", and rewriting it on every
+    // render made a screen reader say the whole sentence again each time a
+    // chip or the date was touched.
+    if($("qfix").dataset.said !== html){ $("qfix").innerHTML = html; $("qfix").dataset.said = html; }
   }
   const base=audSel.size ? wide.filter(audOk) : wide;
   document.querySelectorAll("[data-aud]").forEach(el=>{
@@ -2531,7 +2590,11 @@ function render(){
   lastShown = matched;
   // What the dots cover, in words, so the map's note says "today" rather than
   // leaving someone to guess which days those 120 events are spread over.
-  rangeLabel = when === "today" ? "today" : when === "tomorrow" ? "tomorrow"
+  // A search ignores the date chips (the `if(q)` above clears the range), so
+  // naming the chip read "130 events in the next 30 days" over a map holding
+  // listings that run to November.
+  rangeLabel = q ? "on any date"
+    : when === "today" ? "today" : when === "tomorrow" ? "tomorrow"
     : when === "weekend" ? "this weekend" : when === "7" ? "in the next 7 days"
     : when === "30" ? "in the next 30 days" : when === "pick" ? `on ${fmtDay(from)}`
     : "on any date";
@@ -2550,10 +2613,12 @@ function render(){
       oneDay ? (oneDay===TODAY ? "today" : oneDay===addDays(TODAY,1) ? "tomorrow" : "on "+fmtDay(oneDay))
       : when==="weekend" ? "this weekend" : "";
     const head = q
-      // The words actually searched, not the ones typed: with a correction in
-      // force the page read "Nothing here matches bap" over a list it had
-      // filtered by "bar".
-      ? `Nothing here matches <b>${esc(qUsed.length ? qUsed.join(" ") : $("q").value.trim())}</b>.`
+      // The corrected words only when a correction is really in force. Using
+      // qUsed unconditionally echoed the search tokens back at the visitor,
+      // so typing "Théâtre Zzzq" answered "Nothing here matches theatre zzzq",
+      // as though the page had misread them.
+      ? `Nothing here matches <b>${esc(shownFix && !shownFix.offer
+            ? shownFix.words.join(" ") : $("q").value.trim())}</b>.`
       : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""}${
           // Say which "who for" choice emptied the list, or it reads as if the
           // whole town had nothing on.
@@ -2818,8 +2883,18 @@ $("day").onchange=render;
 // "No, I meant what I typed." Remembers that exact query, however empty.
 $("qfix")?.addEventListener("click", ev => {
   if(!ev.target.closest("button")) return;
-  spellOff = qwords($("q").value).join(" ");
+  if(shownFix && shownFix.offer){
+    // An offer: take it. The words go in the box so the visitor can see and
+    // edit what is now being searched, rather than a hidden rewrite.
+    $("q").value = shownFix.words.join(" ");
+    spellOff = "";
+  } else {
+    // A correction already in force: refuse it, on the folded words, so
+    // capitalising the query does not quietly lose the refusal.
+    spellOff = qwords($("q").value).join(" ");
+  }
   render();
+  $("tally").focus({preventScroll: true});
 });
 $("qtip")?.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if(!b) return;
@@ -3299,12 +3374,15 @@ function buildVenues(){
     by.get(e.venueKey).events.push(e);
   });
   VENUES = [...by.values()].map(v => {
-    // The tags of everything the place hosts, not just its name: passing null
-    // meant market's tag:"marche" and concerthall's tag:"concert" never fired
-    // here, so "brocante" found 124 listings on one tab and 2 venues on the
-    // other. A room that only ever holds brocantes reads as a market.
-    v.hay = words([v.name, v.town].join(" "))
-          + kindMarks(v.name, [...new Set(v.events.flatMap(tagsOf))]);
+    // What the place mostly does. Passing null meant market's tag:"marche" and
+    // concerthall's tag:"concert" never fired here, so "brocante" found 124
+    // listings on one tab and 2 venues on the other; passing the union of
+    // every tag overshot the other way and filed the Opéra Nice Côte d'Azur
+    // under flea markets on the strength of one costume ball in 27 nights.
+    const n = {};
+    for(const t of v.events.flatMap(tagsOf)) n[t] = (n[t] || 0) + 1;
+    const main = Object.keys(n).filter(t => n[t] >= 2 && n[t] >= v.events.length * 0.2);
+    v.hay = words([v.name, v.town].join(" ")) + kindMarks(v.name, main);
     v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));
     return v;
   });
@@ -3369,10 +3447,11 @@ function showView(v){
   $("mapwrap").hidden = !mapOn;
   $("venues").hidden = v !== "venues";
   document.querySelector(".feed").hidden = mapOn || v === "venues";
-  // render(), not renderVenues(): the suggestion line's own hide rule lives in
-  // render, so switching tabs left "Try tango…" sitting above the venue grid,
-  // and once it did hide it stayed hidden back on the Events tab.
-  if(v === "venues") render();
+  // Every view, not only the way into Venues: the suggestion line's hide rule
+  // lives in render(), so re-rendering on the way in hid "Try tango…" above
+  // the venue grid but never brought it back on the Events tab — it stayed
+  // gone for the rest of the visit, until some unrelated filter fired.
+  render();
   if(v === "runs") openRuns();
   keepPlace();
   if(!mapOn) return;
