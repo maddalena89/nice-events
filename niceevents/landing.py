@@ -33,7 +33,7 @@ from typing import Optional
 
 from jinja2 import Environment, FileSystemLoader
 
-from .models import DISPLAY_CATEGORIES, slugify
+from .models import DISPLAY_CATEGORIES, ld_datetime, slugify
 
 #: A town needs at least this many upcoming events to earn a page. Below it the
 #: page would be two lines of content — thin, unrankable, and a slightly spammy
@@ -236,11 +236,25 @@ def _event_ld(e: dict, base: str) -> dict:
     ld: dict = {
         "@type": "Event",
         "name": e.get("title", ""),
-        "startDate": e["start"],
+        # A bare date here said every event was an all-day thing: 100 marked-up
+        # events on /concerts/ and 14 on /in/vence/ had no time at all, while
+        # the home page timed 139 of 150 and the database holds a time for
+        # 1,834 of 2,057. Same helper as site.py now, out of models.py.
+        "startDate": ld_datetime(e["start"], e.get("time") or
+                                 next(iter((e.get("showtimes") or {}).get(e["start"], [])), None)),
         "eventStatus": "https://schema.org/EventCancelled" if e.get("cancelled")
                        else "https://schema.org/EventScheduled",
-        "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
-        "location": {
+    }
+    if e.get("online"):
+        # There was no online branch at all, so /business-tech-and-ai/ told
+        # Google that 16 webinars take place at a street address in the
+        # Alpes-Maritimes.
+        ld["eventAttendanceMode"] = "https://schema.org/OnlineEventAttendanceMode"
+        ld["location"] = {"@type": "VirtualLocation",
+                          "url": e.get("url") or (base + "/" if base else "")}
+    else:
+        ld["eventAttendanceMode"] = "https://schema.org/OfflineEventAttendanceMode"
+        ld["location"] = {
             "@type": "Place",
             "name": e.get("venue") or e.get("town") or "Alpes-Maritimes",
             "address": {
@@ -249,10 +263,11 @@ def _event_ld(e: dict, base: str) -> dict:
                 "addressRegion": "Alpes-Maritimes",
                 "addressCountry": "FR",
             },
-        },
-    }
-    if e.get("end") and e["end"] != e["start"]:
-        ld["endDate"] = e["end"]
+        }
+    # Only a genuinely later end, as site.py does: end == start emitted next to
+    # a timed start reads as an event that finished before it began.
+    if e.get("end") and e["end"] > e["start"]:
+        ld["endDate"] = ld_datetime(e["end"], None)
     if e.get("note"):
         ld["description"] = e["note"]
     if e.get("free"):
@@ -328,8 +343,36 @@ def _weekend(today: date) -> tuple[str, str]:
     return sat.isoformat(), (sat + timedelta(days=1)).isoformat()
 
 
-def _on_day(e: dict, day: str) -> bool:
-    return e.get("start", "") <= day <= (e.get("end") or e.get("start", ""))
+def on_day(e: dict, day: str) -> bool:
+    """Is this event actually on, on this day?
+
+    The same three-part test the home page applies, and it has to stay the same
+    test. This used to be a bare span check — start <= day <= end — while the
+    page itself honoured both `dates` (a run on separate nights, grouped at
+    build time) and `days` (a weekly series). So /ce-week-end/ advertised a
+    comedy club that plays two nights six weeks apart as on every weekend in
+    between, while the home page, two clicks away, correctly said "2 nights ·
+    next 13 Jan". One site giving two answers about the same night is worse
+    than either answer on its own.
+
+    Exported, not private: site.week_count imports it so the headline number
+    agrees with the pages too.
+    """
+    dates = e.get("dates")
+    if dates:
+        if day not in dates:
+            return False
+    else:
+        start = e.get("start", "")
+        if not (start <= day <= (e.get("end") or start)):
+            return False
+    days = e.get("days")                       # weekly series: Monday is 0
+    if days:
+        return date.fromisoformat(day).weekday() in days
+    return True
+
+
+_on_day = on_day        # the name the rest of this module has always used
 
 
 def collect_when(events: list[dict], today: Optional[date] = None) -> list[dict]:

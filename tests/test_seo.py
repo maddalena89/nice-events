@@ -144,3 +144,56 @@ def test_sitemap_lists_real_pages_only():
     # The pretty short links are served by 404.html and bounced with JS. Listing
     # them would fill the sitemap with soft 404s.
     assert "?e=" not in xml
+
+
+# --- the landing pages must say the same things as the home page -------------
+# Both of these were wrong until 30 December 2026: landing.py had its own copy
+# of the markup builder and its own copy of the "is it on today" test, and both
+# copies had quietly fallen behind the originals.
+
+def test_landing_pages_emit_a_real_start_time():
+    """A bare date claims an all-day event. 1,834 of 2,057 rows hold a time."""
+    from niceevents import landing
+    ld = landing._event_ld({"title": "Concert", "start": "2026-08-07",
+                            "time": "20:30", "town": "Nice", "venue": "Opéra"},
+                           "https://whatsonnice.com")
+    assert ld["startDate"] == "2026-08-07T20:30:00+02:00"
+
+
+def test_landing_pages_mark_an_online_event_as_online():
+    from niceevents import landing
+    ld = landing._event_ld({"title": "Webinar", "start": "2026-08-07",
+                            "online": True, "town": "Online",
+                            "url": "https://example.com/x"},
+                           "https://whatsonnice.com")
+    assert ld["eventAttendanceMode"].endswith("OnlineEventAttendanceMode")
+    assert ld["location"]["@type"] == "VirtualLocation"
+    assert "address" not in ld["location"]
+
+
+def test_on_day_honours_separate_nights_and_weekly_series():
+    from niceevents import landing
+    run = {"start": "2027-01-02", "end": "2027-02-13",
+           "dates": ["2027-01-02", "2027-02-13"]}
+    assert landing.on_day(run, "2027-01-02")
+    assert landing.on_day(run, "2027-02-13")
+    assert not landing.on_day(run, "2027-01-16"), "a gap night is not a show night"
+
+    weekly = {"start": "2027-01-01", "end": "2027-03-01", "days": [2]}   # Wednesdays
+    assert landing.on_day(weekly, "2027-01-06")        # a Wednesday
+    assert not landing.on_day(weekly, "2027-01-07")    # a Thursday
+
+
+def test_week_count_agrees_with_the_pages():
+    """The headline number and the when-pages must not contradict each other."""
+    from niceevents import landing
+    from datetime import date, timedelta
+    today = date.today()
+    week = [(today + timedelta(days=i)).isoformat() for i in range(8)]
+    far = (today + timedelta(days=40)).isoformat()
+    two_nights = {"start": today.isoformat(), "end": far,
+                  "dates": [today.isoformat(), far]}
+    assert any(landing.on_day(two_nights, d) for d in week)
+    gap_only = {"start": (today - timedelta(days=10)).isoformat(), "end": far,
+                "dates": [(today - timedelta(days=10)).isoformat(), far]}
+    assert not any(landing.on_day(gap_only, d) for d in week)

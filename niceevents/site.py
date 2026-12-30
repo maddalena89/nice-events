@@ -33,6 +33,7 @@ from .noise import drop_noise
 from . import details, geocode
 from . import landing
 from .models import (DISPLAY_CATEGORIES, _title_key, category_from_type, classify,
+                     ld_datetime, paris_offset,
                      extra_categories, slugify,
                      weekly_weekdays)
 from .overrides import apply_override
@@ -1245,36 +1246,13 @@ _LD_DAYS = 60
 _LD_MAX = 150
 
 
-def _paris_offset(d: date) -> str:
-    """UTC offset for Europe/Paris on a given date, as +HH:MM.
-
-    Times on this site are local wall-clock times ("20:30" means half past eight
-    in Nice). schema.org wants an offset or it is free to guess UTC, which would
-    silently shift every evening event to a different day for readers abroad.
-    """
-    try:
-        from zoneinfo import ZoneInfo
-        off = datetime(d.year, d.month, d.day, 12, tzinfo=ZoneInfo("Europe/Paris")).utcoffset()
-        total = int(off.total_seconds()) // 60
-        return f"{'+' if total >= 0 else '-'}{abs(total) // 60:02d}:{abs(total) % 60:02d}"
-    except Exception:
-        # No tz database (rare, some slim containers). Europe/Paris is CEST from
-        # the last Sunday in March to the last Sunday in October, CET otherwise.
-        # March and October both have 31 days, so 25..31 always holds a Sunday.
-        def last_sunday(year: int, month: int) -> date:
-            end = date(year, month, 31)          # weekday(): Mon=0 … Sun=6
-            return end - timedelta(days=(end.weekday() - 6) % 7)
-        summer = last_sunday(d.year, 3) <= d < last_sunday(d.year, 10)
-        return "+02:00" if summer else "+01:00"
-
-
-def _ld_datetime(day: str, time_: Optional[str]) -> str:
-    """ISO 8601 for one event date. Date only when the source gave no time —
-    inventing 00:00 would claim a midnight start we do not actually know."""
-    d = date.fromisoformat(day)
-    if not time_:
-        return day
-    return f"{day}T{time_}:00{_paris_offset(d)}"
+# Both helpers now live in models.py, because landing.py needs the identical
+# ones and cannot import this module (site.py imports landing, not the other way
+# round). Duplicating them is exactly how the landing pages drifted into
+# publishing every event as an all-day thing. Aliased here so the existing call
+# sites and tests keep their names.
+_paris_offset = paris_offset
+_ld_datetime = ld_datetime
 
 
 def _event_ld(e: dict, base: str) -> dict:
@@ -1799,12 +1777,14 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # search fetcher — read "0 Next 7 days" sitting next to "2824 Listed". That
     # is not a missing number, it is a false one: it says the site is empty this
     # week. Same rule the page's own JS applies: in-person only, still running.
-    _wk = date.today() + timedelta(days=7)
+    # Counted with landing.on_day, the same test the page's JS and the when-pages
+    # use, so the three agree. A plain span check counted a two-night run six
+    # weeks apart as on all week, and a Wednesday-only series as on every day.
+    _today = date.today()
+    _week = [(_today + timedelta(days=i)).isoformat() for i in range(8)]
     week_count = sum(
         1 for e in events
-        if not e.get("online")
-        and e.get("start", "") <= _wk.isoformat()
-        and (e.get("end") or e.get("start", "")) >= date.today().isoformat()
+        if not e.get("online") and any(landing.on_day(e, d) for d in _week)
     )
 
     # Worked out before the home page renders, because the home page links to

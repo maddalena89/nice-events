@@ -9,7 +9,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass, field, asdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 # ---------------------------------------------------------------- categories
@@ -148,6 +148,38 @@ _CATEGORY_RULES: list[tuple] = [
      r"swimming|football|basketball|handball|\brugby\b|\btennis\b|\bgolf\b|equestrian|"
      r"horse (?:racing|riding|meeting)|regatta|sailing|\bsurf|kayak|paddle", "sport"),
 ]
+
+
+def paris_offset(d: date) -> str:
+    """UTC offset for Europe/Paris on a given date, as +HH:MM.
+
+    Times on this site are local wall-clock times ("20:30" means half past eight
+    in Nice). schema.org wants an offset or it is free to guess UTC, which would
+    silently shift every evening event to a different day for readers abroad.
+    """
+    try:
+        from zoneinfo import ZoneInfo
+        off = datetime(d.year, d.month, d.day, 12, tzinfo=ZoneInfo("Europe/Paris")).utcoffset()
+        total = int(off.total_seconds()) // 60
+        return f"{'+' if total >= 0 else '-'}{abs(total) // 60:02d}:{abs(total) % 60:02d}"
+    except Exception:
+        # No tz database (rare, some slim containers). Europe/Paris is CEST from
+        # the last Sunday in March to the last Sunday in October, CET otherwise.
+        # March and October both have 31 days, so 25..31 always holds a Sunday.
+        def last_sunday(year: int, month: int) -> date:
+            end = date(year, month, 31)          # weekday(): Mon=0 … Sun=6
+            return end - timedelta(days=(end.weekday() - 6) % 7)
+        summer = last_sunday(d.year, 3) <= d < last_sunday(d.year, 10)
+        return "+02:00" if summer else "+01:00"
+
+
+def ld_datetime(day: str, time_: Optional[str]) -> str:
+    """ISO 8601 for one event date. Date only when the source gave no time —
+    inventing 00:00 would claim a midnight start we do not actually know."""
+    d = date.fromisoformat(day)
+    if not time_:
+        return day
+    return f"{day}T{time_}:00{paris_offset(d)}"
 
 
 def strip_accents(text: str) -> str:
