@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import re
+import calendar
 from datetime import date
 from typing import Iterator, Optional
 
@@ -79,7 +80,21 @@ log = logging.getLogger(__name__)
 # Only the columns we need. Notably NOT `email` — it's the submitter's private
 # contact detail, it has no business in a public events feed, and the surest way
 # to never leak it is to never load it.
-_COLS = "id,title,start_date,end_date,time,town,venue,category,url,note"
+_COLS = "id,title,start_date,end_date,time,town,venue,category,url,note,price,free,repeat"
+
+
+def _month_after(start: date, n: int) -> date:
+    """`start` moved on by n whole months, clamped to the month's length.
+
+    Always measured from the original date, never from the previous occurrence.
+    Chaining one month at a time looks equivalent and is not: the 31st of
+    January clamps to 28 February, and chaining from there gives 28 March, so a
+    series anchored on the last day of the month quietly walks backwards. From
+    the start it gives 31 March, which is what the submitter meant.
+    """
+    m = start.month - 1 + n
+    y, m = start.year + m // 12, m % 12 + 1
+    return date(y, m, min(start.day, calendar.monthrange(y, m)[1]))
 
 
 @register
@@ -174,12 +189,13 @@ class Submissions(HttpScraper):
         over = 0
 
         for row in rows:
-            ev = self._to_event(row, today)
-            if ev is None:
+            evs = self._to_events(row, today)
+            if not evs:
                 over += 1
                 continue
-            published.append((row["id"], ev.fingerprint))
-            yield ev
+            # The first occurrence is the one the submitter is sent a link to.
+            published.append((row["id"], evs[0].fingerprint))
+            yield from evs
 
         # Say what was seen and what was left out. Without this line, "found 1"
         # against three approved rows in the Table Editor is a mystery: on 23 Sep
@@ -196,12 +212,28 @@ class Submissions(HttpScraper):
             self._mark_published(base, headers, published)
 
     def _to_event(self, row: dict, today: date) -> Optional[Event]:
+        """The first event a submission describes, or None. See _to_events."""
+        evs = self._to_events(row, today)
+        return evs[0] if evs else None
+
+    def _to_events(self, row: dict, today: date) -> list[Event]:
+        """One submission, as the one or more events it describes.
+
+        A weekly run stays a single row: the site already handles those, by
+        reading a phrase like "Every Wednesday" out of the text at build time
+        (models.weekly_weekdays, site._mark_weekly), which is why this adds that
+        phrase rather than inventing a second mechanism. A monthly run has no
+        such mechanism and cannot borrow the weekly one, so it is written out as
+        one event per month — the honest shape, since a monthly event genuinely
+        is a handful of separate dates and not a run that is on every day in
+        between.
+        """
         title = (row.get("title") or "").strip()
         start = parse_date(str(row.get("start_date") or ""))
         if not title or not start:
             log.warning("%s: row %s has no usable title/date — skipped",
                         self.name, row.get("id"))
-            return None
+            return []
 
         end = parse_date(str(row.get("end_date"))) if row.get("end_date") else None
         # Past events aren't wrong, they're just over. Same rule as every other
@@ -209,7 +241,7 @@ class Submissions(HttpScraper):
         if (end or start) < today:
             log.info("%s: row %s (%s) ended %s — already over, not published",
                      self.name, row.get("id"), title[:40], (end or start).isoformat())
-            return None
+            return []
 
         cat = row.get("category") or "autre"
         if cat not in CATEGORIES:
@@ -220,20 +252,49 @@ class Submissions(HttpScraper):
                         self.name, cat, row.get("id"))
             cat = "autre"
 
-        return Event(
-            title=title,
-            start=start,
-            end=end,
-            time=(row.get("time") or None),
-            town=canon_town(row.get("town")),
-            venue=(row.get("venue") or None),
-            category=cat,
-            url=(row.get("url") or None),
-            note=(row.get("note") or None),
-            source=self.name,
-            submitted_by="community",
-            approved=True,          # we only ever query approved=eq.true
-        )
+        note = (row.get("note") or None)
+        price = (row.get("price") or None)
+        free = bool(row.get("free"))
+        if free:
+            price = None            # the DB check says the same; belt and braces
+        repeat = (row.get("repeat") or "none").strip().lower()
+
+        def make(d_start, d_end, d_note):
+            return Event(
+                title=title,
+                start=d_start,
+                end=d_end,
+                time=(row.get("time") or None),
+                town=canon_town(row.get("town")),
+                venue=(row.get("venue") or None),
+                category=cat,
+                url=(row.get("url") or None),
+                note=d_note,
+                price=price,
+                free=free,
+                source=self.name,
+                submitted_by="community",
+                approved=True,      # we only ever query approved=eq.true
+            )
+
+        if repeat == "weekly" and end and (end - start).days >= 6:
+            # Say the weekday in the text, which is what the weekly machinery
+            # reads, and which a reader wants to see anyway.
+            phrase = f"Every {start.strftime('%A')}"
+            note = f"{phrase}. {note}" if note else phrase
+            return [make(start, end, note)]
+
+        if repeat == "monthly" and end:
+            out = []
+            for n in range(24):                   # two years is plenty
+                d = _month_after(start, n)
+                if d > end:
+                    break
+                out.append(make(d, None, note))
+            if out:
+                return out
+
+        return [make(start, end, note)]
 
     def _mark_published(self, base: str, headers: dict,
                         rows: list[tuple[str, str]]) -> None:

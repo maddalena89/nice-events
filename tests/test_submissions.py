@@ -331,3 +331,87 @@ def test_a_network_failure_never_raises():
         def patch(self, *a, **k):
             raise RuntimeError("network down")
     _scraper_with(Boom())._mark_published("https://x.supabase.co", {}, [("id-1", "fpA")])
+
+
+# --- price, free, and how often it repeats (added 30 Dec 2026) ---------------
+
+def _sub():
+    from niceevents.scrapers.submissions import Submissions
+    return Submissions()
+
+
+def test_price_and_free_come_through():
+    from datetime import date
+    row = dict(id="1", title="Concert", start_date="2027-03-01", town="Nice",
+               venue="Le Volume", category="concert", price="12 €")
+    ev = _sub()._to_event(row, date(2027, 1, 1))
+    assert ev.price == "12 €" and ev.free is False
+
+    row2 = dict(row, id="2", free=True, price=None)
+    ev2 = _sub()._to_event(row2, date(2027, 1, 1))
+    assert ev2.free is True and ev2.price is None
+
+
+def test_free_wins_if_a_price_somehow_arrives_too():
+    """The database has a CHECK for this; the importer must not rely on it."""
+    from datetime import date
+    row = dict(id="3", title="Fête", start_date="2027-03-01", town="Nice",
+               category="marche", free=True, price="10 €")
+    ev = _sub()._to_event(row, date(2027, 1, 1))
+    assert ev.free is True and ev.price is None
+
+
+def test_weekly_says_the_weekday_so_the_site_can_read_it():
+    """site._mark_weekly reads the weekday out of the text. 1 March 2027 is a
+    Monday, so the run must announce itself as Mondays."""
+    from datetime import date
+    from niceevents.models import weekly_weekdays
+    row = dict(id="4", title="Atelier", start_date="2027-03-01",
+               end_date="2027-05-31", town="Nice", category="atelier",
+               repeat="weekly", note="Bring your own cup.")
+    evs = _sub()._to_events(row, date(2027, 1, 1))
+    assert len(evs) == 1
+    assert "Every Monday" in evs[0].note
+    assert "Bring your own cup." in evs[0].note
+    assert weekly_weekdays(evs[0].note) == [0]
+
+
+def test_weekly_without_a_long_enough_run_stays_a_plain_event():
+    from datetime import date
+    row = dict(id="5", title="Atelier", start_date="2027-03-01",
+               end_date="2027-03-03", town="Nice", category="atelier",
+               repeat="weekly")
+    evs = _sub()._to_events(row, date(2027, 1, 1))
+    assert len(evs) == 1 and (evs[0].note or "") == ""
+
+
+def test_monthly_becomes_one_event_per_month():
+    from datetime import date
+    row = dict(id="6", title="Repair café", start_date="2027-01-15",
+               end_date="2027-04-15", town="Nice", category="atelier",
+               repeat="monthly")
+    evs = _sub()._to_events(row, date(2027, 1, 1))
+    assert [e.start.isoformat() for e in evs] == [
+        "2027-01-15", "2027-02-15", "2027-03-15", "2027-04-15"]
+    # each occurrence is its own date, not a run that is on every day between
+    assert all(e.end is None for e in evs)
+    assert len({e.fingerprint for e in evs}) == 4
+
+
+def test_monthly_on_the_31st_clamps_without_walking_backwards():
+    from datetime import date
+    row = dict(id="7", title="Dernier vendredi", start_date="2027-01-31",
+               end_date="2027-03-31", town="Nice", category="social",
+               repeat="monthly")
+    evs = _sub()._to_events(row, date(2027, 1, 1))
+    assert [e.start.isoformat() for e in evs] == [
+        "2027-01-31", "2027-02-28", "2027-03-31"]
+
+
+def test_a_monthly_run_cannot_go_on_for_ever():
+    from datetime import date
+    row = dict(id="8", title="Forever", start_date="2027-01-01",
+               end_date="2047-01-01", town="Nice", category="social",
+               repeat="monthly")
+    evs = _sub()._to_events(row, date(2027, 1, 1))
+    assert len(evs) == 24

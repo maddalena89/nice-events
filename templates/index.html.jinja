@@ -399,6 +399,17 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 label{display:block;font-size:0.6875rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:5px;font-weight:600}
 label i{font-style:normal;text-transform:none;letter-spacing:0;font-weight:400;opacity:.6}
 .form input,.form select,.form textarea{width:100%}
+/* The free tick sits under the price box and belongs to it. */
+/* .freechk, NOT .chk: .chk is already the "Online too" control in the filter
+   bar, with its own hand-drawn tick, and reusing the name silently restyled it. */
+.freechk{display:flex;align-items:center;justify-content:flex-start;gap:9px;margin:7px 0 0;
+  padding:10px 12px;border:1px solid var(--field-line);border-radius:11px;
+  background:var(--field);font-size:0.8125rem;text-transform:none;letter-spacing:0;
+  font-weight:400;color:var(--ink);cursor:pointer}
+.freechk:focus-within{outline:2px solid var(--accent);outline-offset:-1px}
+.form .freechk input{appearance:auto;-webkit-appearance:checkbox;width:16px;height:16px;
+  flex:none;min-width:0;padding:0;margin:0;border:0;border-radius:0;background:none;
+  box-shadow:none;accent-color:var(--accent)}
 .callout{border-left:3px solid var(--accent);background:rgba(31,59,255,.05);padding:14px 16px;font-size:0.9375rem;line-height:1.5;color:var(--soft-ink);margin-bottom:22px;max-width:56ch}
 .callout b{color:var(--ink)}
 /* Snap-a-flyer */
@@ -1344,7 +1355,23 @@ body.view-map::after{display:none}
           <option value="">Choose one…</option>
           {% for k, v in categories.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
         </select></div>
-      <div class="f-half"><label for="s-end">Ends <i>(optional)</i></label><input type="date" id="s-end" name="end"></div>
+      <div class="f-half"><label for="s-end">Ends <i>(optional)</i></label><input type="date" id="s-end" name="end" aria-describedby="hint-end">
+        <div class="hint" id="hint-end">Needed if it repeats: when does the run finish?</div></div>
+      {# Price and free are one question, so they sit in one box. Ticking free
+         empties and disables the price field rather than leaving "Free · 12 €"
+         possible. #}
+      <div class="f-half"><label for="s-price">Price <i>(optional)</i></label>
+        <input id="s-price" name="price" placeholder="e.g. 12 €, 8–15 €, on the door" aria-describedby="hint-price">
+        <label class="freechk"><input type="checkbox" id="s-free"> It's free</label>
+        <div class="hint" id="hint-price">Leave it empty if you do not know yet.</div></div>
+      <div class="f-half"><label for="s-repeat">How often *</label>
+        <select id="s-repeat" name="repeat" required>
+          <option value="">Choose one…</option>
+          <option value="none">Just this date</option>
+          <option value="weekly">Every week</option>
+          <option value="monthly">Every month</option>
+        </select>
+        <div class="hint" id="hint-repeat">A weekly or monthly run needs an end date above.</div></div>
       <div class="f-full"><label for="s-email">Your email *</label><input type="email" id="s-email" name="email" required placeholder="you@email.com" aria-describedby="hint-email"><div class="hint" id="hint-email">Just to confirm it's really you. Never shown on the site.</div></div>
       <div class="f-full"><label for="s-note">Note <i>(optional)</i></label><input id="s-note" name="note" placeholder="Price, what to expect…"></div>
       <div class="f-full"><label for="s-url">Link <i>(optional)</i></label><input id="s-url" name="url" placeholder="https://… a poster, Facebook event, venue page" aria-describedby="hint-url"><div class="hint" id="hint-url">Handy proof, but not required.</div></div>
@@ -3179,6 +3206,19 @@ if(HL_FP){
 
 // ---- add-event dialog ----
 const dlg = $("dlg");
+// Ticking free empties and disables the price box: "Free · 12 €" is worse than
+// either on its own, and the row renderer already suppresses price on a free
+// event, so letting both be set would only ever be a contradiction.
+if ($("s-free")) {
+  const syncFree = () => {
+    const on = $("s-free").checked;
+    $("s-price").disabled = on;
+    if (on) $("s-price").value = "";
+    $("s-price").placeholder = on ? "Free" : "e.g. 12 €, 8–15 €, on the door";
+  };
+  $("s-free").addEventListener("change", syncFree);
+  syncFree();
+}
 // One way into the form, so every invitation can carry what the person was
 // already looking at. Nothing already typed is overwritten.
 function openAdd(pre){
@@ -3666,6 +3706,14 @@ $("sform").addEventListener("submit", async ev => {
   if (endD && endD < startD) { bad("The end date can't be before the start date.", "s-end"); return; }
   if (!g("s-time")) { bad("Please add a start time.", "s-time"); return; }
 
+  // A weekly or monthly run has to say when it stops, or the site cannot tell
+  // how long to list it and would show it for ever.
+  const rep = $("s-repeat").value;
+  if (rep && rep !== "none" && !g("s-end")) {
+    bad("Something that repeats needs an end date — when does the run finish?", "s-end");
+    return;
+  }
+
   // Link is OPTIONAL now (the email identifies the submitter). Validate if given.
   const raw = g("s-url");
   if (raw) {
@@ -3715,6 +3763,9 @@ $("sform").addEventListener("submit", async ev => {
         category: $("s-cat").value,
         url: raw || null,
         note: g("s-note") || null,
+        price: $("s-free").checked ? null : (g("s-price") || null),
+        free: $("s-free").checked,
+        repeat: $("s-repeat").value || "none",
         email: email,
       }),
     });
