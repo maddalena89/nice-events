@@ -67,6 +67,34 @@ final class EventStore {
 
     /// "Add an event" sheet, opened from wherever the + lives.
     var showAdd = false
+    /// What the add sheet should start with, set when it is opened from a feed
+    /// that found nothing: the town and the day the person was actually looking
+    /// at. Read once by the sheet and cleared, so opening it from More later
+    /// does not inherit a stale Menton.
+    var addTown: String?
+    var addDay: Date?
+
+    /// Open the add sheet, optionally carrying the current view into it.
+    func openAdd(town: String? = nil, day: Date? = nil) {
+        addTown = town
+        addDay = day
+        showAdd = true
+    }
+
+    /// The single town the feed is filtered to, if there is exactly one.
+    var soleTown: String? { towns.count == 1 ? towns.first : nil }
+
+    /// The one day the feed is showing, when it is showing one. A weekend or
+    /// the next thirty days is not one day, so those give nothing and the add
+    /// sheet keeps its own default.
+    var soleDay: Date? {
+        switch dateFilter {
+        case .today, .tonight: return Day.date(Day.today)
+        case .tomorrow: return Day.date(Day.offset(1))
+        case .day(let iso): return Day.date(iso)
+        default: return nil
+        }
+    }
     /// The introduction, replayed from More.
     var showWelcome = false
 

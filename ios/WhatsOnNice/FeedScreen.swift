@@ -116,6 +116,15 @@ struct FeedScreen: View {
                 if running > 0 {
                     Button { showRunning = true } label: { Text("Running now \(running)") }
                 }
+                // Adding an event was reachable from exactly one place in the
+                // whole app: a row under the More tab. It is the one thing here
+                // that nobody else offers, so it belongs on the screen people
+                // actually open. Carries the current town and day with it.
+                Button { store.openAdd(town: store.soleTown, day: store.soleDay) } label: {
+                    Image(systemName: "plus").font(Theme.font(17, .bold))
+                }
+                .buttonStyle(BoxButtonStyle(filled: true))
+                .accessibilityLabel("Add an event")
             }
             .buttonStyle(BoxButtonStyle())
         }
@@ -196,9 +205,11 @@ struct FeedScreen: View {
                       ? "Nothing matches “\(store.query)”."
                       : store.dateFilter == .tonight
                       ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
-                      : "Nothing listed for these filters. Try another day or more towns.") {
-                store.resetFilters()
-            }
+                      : "Nothing listed for these filters. Try another day or more towns.",
+                      reset: { store.resetFilters() },
+                      // Carry the view into the form: the town and the day she
+                      // was looking at are the two fields she would type first.
+                      addEvent: { store.openAdd(town: store.soleTown, day: store.soleDay) })
         } else {
             ForEach(sections) { section in
                 Section {
@@ -352,9 +363,20 @@ struct EventRow: View {
 struct EmptyNote: View {
     let text: String
     var reset: (() -> Void)?
+    /// The other thing a person can do with an empty evening: put something in
+    /// it. An empty feed used to offer only "Reset filters" — go and look at
+    /// something else — when the person standing in a quiet village with a gig
+    /// to announce is exactly who this site is for.
+    var addEvent: (() -> Void)?
     var body: some View {
         VStack(spacing: 14) {
             Text(text).font(Theme.font(16)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
+            if addEvent != nil {
+                Text("Know something that is on? Add it — free, no account.")
+                    .font(Theme.font(14)).foregroundStyle(Theme.muted)
+                    .multilineTextAlignment(.center)
+            }
+            if let addEvent { Button("Add an event", action: addEvent).buttonStyle(BoxButtonStyle()) }
             if let reset { Button("Reset filters", action: reset).buttonStyle(BoxButtonStyle()) }
         }
         .frame(maxWidth: .infinity)

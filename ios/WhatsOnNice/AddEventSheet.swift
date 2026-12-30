@@ -39,7 +39,14 @@ struct AddEventSheet: View {
         NavigationStack {
             if sent { thanks } else { form }
         }
-        .onAppear { if email.isEmpty { email = savedEmail } }
+        .onAppear {
+            if email.isEmpty { email = savedEmail }
+            // Opened from an empty feed: start where she already was. Read once
+            // and cleared, so opening it later from More does not inherit a
+            // stale Menton.
+            if let t = store.addTown { town = t; store.addTown = nil }
+            if let d = store.addDay { day = d; endDay = d; store.addDay = nil }
+        }
     }
 
     // MARK: the form
