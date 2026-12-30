@@ -54,11 +54,19 @@
         data-cf-beacon='{"token": "{{ cf_analytics_token }}"}'></script>
 {%- endif %}
 <style>
-:root{color-scheme:light;--ink:#0e0e0e;--paper:#f4f2ed;--accent:#1f3bff;--muted:#7d7970;--rule:#d8d4cb;
+/* --muted was #7d7970: 3.88:1 on the cream, under the 4.5 floor, and it is the
+   colour of the description, the venue and the category on every single row,
+   at 12.5px, 10.5px and 9.5px. Dark mode was always fine, which is why nobody
+   caught it. #67645c clears 4.5 on the page (5.28), on a hovered row (4.70)
+   and on a pressed one (4.83). --placeholder was worse still at 1.98:1 — it is
+   the example text inside the add-event form, which is the form this site is
+   for. --good is new: the green confirmations were hard-coded and failed in
+   dark mode. */
+:root{color-scheme:light;--ink:#0e0e0e;--paper:#f4f2ed;--accent:#1f3bff;--muted:#67645c;--rule:#d8d4cb;
   /* Blue as TEXT gets its own token: the brand blue reads on cream, but on the
      dark page it needs lifting to stay legible. Fills keep --accent. */
   --accent-text:#1f3bff;--hover:#e8e5de;--press:#ebe8e1;--field:#fff;--field-line:#dcd8cf;
-  --soft-ink:#4a463f;--placeholder:#b3aea3;--dash:#c7c2b8;--accent-deep:#1730d6;
+  --soft-ink:#4a463f;--placeholder:#767268;--dash:#c7c2b8;--accent-deep:#1730d6;--good:#0a7a3f;
   --chev:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230e0e0e' stroke-width='2.5' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>")}
 /* Dark mode, when the phone or computer is set to dark. Same design, inverted:
    ink ground, cream type, and a coarser WHITE grain over everything so the page
@@ -66,7 +74,7 @@
 @media (prefers-color-scheme:dark){
  :root{color-scheme:dark;--ink:#f1efe9;--paper:#0f0f0e;--accent:#3b55ff;--accent-text:#8a9bff;
    --muted:#a19c92;--rule:#2e2d2a;--hover:#1e1d1b;--press:#242320;--field:#1a1a18;--field-line:#3a3935;
-   --soft-ink:#d2cdc3;--placeholder:#6f6b63;--dash:#4a4843;--accent-deep:#2f47e6;
+   --soft-ink:#d2cdc3;--placeholder:#8c887f;--dash:#4a4843;--accent-deep:#2f47e6;--good:#3fb173;
    --chev:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f1efe9' stroke-width='2.5' stroke-linecap='square'><path d='M5 9l7 7 7-7'/></svg>")}
  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:90;opacity:.55;
    mix-blend-mode:screen;background-size:260px 260px;
@@ -135,6 +143,15 @@ a{color:var(--accent-text)}
    sites. Kept as a utility because it is the first of its kind here. */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
   clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+/* Hidden until tabbed to. 438 event rows sit between the top of the page and
+   the sources and About link at the bottom, and without this there is no way
+   past them with a keyboard. */
+.skip{position:absolute;left:-9999px;top:0;z-index:200;background:var(--ink);color:var(--paper);
+  padding:10px 16px;font-weight:600;font-size:0.875rem;text-decoration:none}
+.skip:focus{left:8px;top:8px}
+/* The day groups are real <ul>s now, so a screen reader can say how many
+   events are under each heading and step between them. */
+.evlist{list-style:none;margin:0;padding:0}
 @media (max-width:560px){
   .about-lede{font-size:1.125rem;max-width:none}
   .about-figs{gap:24px;margin:16px 0 20px}
@@ -301,7 +318,8 @@ button{font:inherit;font-size:0.6875rem;letter-spacing:.1em;text-transform:upper
 button:hover{background:var(--ink);color:var(--paper)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .tally{font-size:0.6875rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
-.daymark{display:flex;align-items:baseline;gap:14px;margin:34px 0 0;padding-bottom:7px;border-bottom:2px solid var(--ink)}
+.daymark{display:flex;align-items:baseline;gap:14px;margin:34px 0 0;padding-bottom:7px;border-bottom:2px solid var(--ink);
+  font-size:1rem;font-weight:400}   /* an <h2> now; the b inside still sets the display size */
 .daymark b{font-size:1.375rem;font-weight:800;letter-spacing:-.02em}
 /* The day's forecast: one small line drawing in ink, nothing more. */
 .wx{display:inline-flex;align-self:center;color:var(--ink)}
@@ -367,7 +385,7 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
   cursor:pointer;line-height:0;vertical-align:-3px;min-height:0}
 .sharebtn:hover,.calbtn:hover,.cardbtn:hover{background:none;color:var(--accent-text)}
 .sharebtn svg,.calbtn svg,.cardbtn svg{display:block}
-.sharebtn[data-copied]{color:#0a7a3f}
+.sharebtn[data-copied]{color:var(--good)}
 .cardbtn[data-busy]{color:var(--accent-text);opacity:.6}
 /* A shared event, opened via ?e=… — highlighted in blue and scrolled to. */
 .row.hl{background:rgba(31,59,255,.10);box-shadow:inset 3px 0 0 var(--accent)}
@@ -385,6 +403,8 @@ label i{font-style:normal;text-transform:none;letter-spacing:0;font-weight:400;o
 .callout b{color:var(--ink)}
 /* Snap-a-flyer */
 .snap{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+/* The input is visually hidden, so the label has to show its focus. */
+.snap:focus-within .snap-btn{outline:2px solid var(--ink);outline-offset:3px}
 .snap-btn{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:0.8438rem;
   background:var(--accent);color:#fff;border:1px solid var(--accent);
   font-size:0.75rem;letter-spacing:.08em;text-transform:uppercase;font-weight:600;
@@ -392,7 +412,7 @@ label i{font-style:normal;text-transform:none;letter-spacing:0;font-weight:400;o
 .snap-btn:hover{background:var(--ink);border-color:var(--ink)}
 .snap-msg{font-size:0.875rem;color:var(--muted);flex:1;min-width:180px}
 .snap-msg.busy{color:var(--accent-text)}
-.snap-msg.done{color:#0a7a3f}
+.snap-msg.done{color:var(--good)}
 
 /* Add-event: blue square, white plus, pinned top-right. Opens the form as a
    dialog so it stays out of the way until wanted. */
@@ -436,7 +456,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 .dlg-body{padding:20px 24px 24px;overflow-y:auto;flex:1}
 @media(max-width:860px){.addbtn{top:12px;right:12px;width:46px;height:46px}}
 .err{color:#b00020;font-size:0.7812rem;margin-top:8px}
-.ok{color:#0a7a3f;font-size:0.7812rem;margin-top:8px}
+.ok{color:var(--good);font-size:0.7812rem;margin-top:8px}
 /* NOTE the space after the opening brace, and keep it there. A brace followed
    immediately by a hash is how Jinja opens a comment, so a CSS rule that puts
    an id selector straight after the brace silently swallows the whole rest of
@@ -463,7 +483,19 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
   color:var(--ink);text-decoration:none}
 .browse a:hover{border-color:var(--ink);background:var(--hover)}
 .browse a i{font-style:normal;color:var(--muted);font-size:0.6875rem}
-.empty{padding:60px 0;text-align:center;color:var(--muted)}
+/* The empty state is the one moment a visitor is certain about an event this
+   site does not have. It used to say "Nothing matches those filters." and offer
+   a Reset button — a dead end at the exact second the invitation is worth most.
+   1,009 of the 1,530 town-and-day combinations in the next 30 days are empty,
+   so this is not a rare screen. */
+.empty{padding:54px 0 60px;text-align:center;color:var(--muted)}
+.empty-h{font-size:1.25rem;font-weight:700;color:var(--ink);letter-spacing:-.015em;
+  margin:0 0 8px;line-height:1.3}
+.empty-p{font-size:0.875rem;margin:0 auto 20px;max-width:34ch;line-height:1.5}
+.empty-add{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  background:var(--accent);border:1px solid var(--accent);color:#fff;font:inherit;
+  font-weight:600;font-size:0.9375rem;padding:12px 20px;cursor:pointer}
+.empty-add:hover,.empty-add:focus-visible{background:var(--accent-deep);border-color:var(--accent-deep)}
 /* ---------------- tablet ---------------- */
 @media(max-width:860px){
  .row{grid-template-columns:1fr;gap:4px}
@@ -673,8 +705,13 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
 
  /* The count line under the filters is noise on a phone; it only appears while
     a search is typed, when it says the search looks in every town and date. */
- .tally{display:none}
- .bar.searching ~ .tally{display:block}
+ /* Visually hidden, not display:none. The design does not want the count taking
+    a line on a phone, but display:none takes it off the accessibility tree too,
+    and it is the only thing that says how many events a filter left. */
+ .tally{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+   clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+ .bar.searching ~ .tally{position:static;width:auto;height:auto;margin:0 0 4px;
+   overflow:visible;clip:auto;clip-path:none;white-space:normal}
  #onnow{display:flex}
  #onnow:disabled{opacity:.45;cursor:default}
  #exhibs{display:none}
@@ -983,9 +1020,10 @@ body.view-map::after{display:none}
 </script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to the events</a>
 <div class="wrap">
 
-<div class="hero">
+<header class="hero">
   <div class="eyebrow">
     <span>Alpes-Maritimes · 06</span>
     <span><button type="button" class="linklike" id="about-open">About</button> · <button type="button" class="linklike" id="bug-top">Report a bug</button> · <button type="button" class="linklike" id="add-top">Add your event for free</button> · <a href="https://apps.apple.com/app/id6849239699" style="color:inherit">iPhone app</a> · Updated <b>{{ updated }}</b></span>
@@ -1002,7 +1040,9 @@ body.view-map::after{display:none}
        {#- Inside the same <p> on purpose; see the note above. This is the phrase
            French speakers actually type into a search box, in readable text rather
            than hidden in a tag, which is where search engines give it weight. #}
-       <span style="color:var(--muted)">Que faire à Nice &amp; dans le 06 ? Tous les
+       {#- lang="fr": the page is declared English, so without this a screen
+           reader reads a French sentence with English pronunciation rules. #}
+       <span lang="fr" style="color:var(--muted)">Que faire à Nice &amp; dans le 06 ? Tous les
        événements de la Côte d'Azur, gratuit et mis à jour chaque jour.</span></p>
     <div class="stats">
       <div class="stat"><b id="s-total">{{ stats.total }}</b><span>Listed</span></div>
@@ -1012,7 +1052,7 @@ body.view-map::after{display:none}
       <div class="stat"><b>{{ stats.towns }}</b><span>Towns</span></div>
     </div>
   </div>
-</div>
+</header>
 
 <div class="marquee" id="band" role="group" aria-label="Browse by category or town"><div class="marquee-inner" id="mq"></div></div>
 
@@ -1029,8 +1069,10 @@ body.view-map::after{display:none}
   </div>
 </div>
 
-<div class="bar" id="bar">
-  <input type="search" id="q" placeholder="Search title, venue, town, artist, DJ…">
+<main id="main">
+<div class="bar" id="bar" role="search">
+  <input type="search" id="q" aria-label="Search events by title, venue, town or artist"
+         placeholder="Search title, venue, town, artist, DJ…">
   {# Phone only: the date menu as one row of buttons, plus a calendar. They drive
      the #when select below (hidden on phones), so render() has one source. #}
   <div class="whenrow" id="whenrow">
@@ -1109,7 +1151,11 @@ body.view-map::after{display:none}
     <button type="button" id="view-venues" aria-pressed="false">Venues</button>
     <button type="button" id="view-map" aria-pressed="false">Map</button>
   </div>
-  <div class="tally" id="tally"></div>
+  {# role="status": this is the only statement of how many events survived a
+   filter, and it was never announced. On phones it used to be display:none,
+   so someone filtering to concerts in Menton heard nothing at all — not the
+   count, not "nothing on". Now it is visually hidden there instead. #}
+  <div class="tally" id="tally" role="status"></div>
 </div>
 
 {#- The map. Its library is fetched the first time someone opens it, never on a
@@ -1117,7 +1163,10 @@ body.view-map::after{display:none}
     Dots come from the same filtered events as the list. #}
 <div id="mapwrap" hidden>
   <div id="mapframe">
-    <div class="mapcell"><div id="mapbox" role="application" aria-label="Map of events"></div>
+    <div class="mapcell">{# No role="application": that tells a screen reader to hand every keystroke
+   to a drawing surface which has no keyboard controls at all. #maplist on
+   the next line is the real text alternative and always has been. #}
+    <div id="mapbox" aria-hidden="true"></div>
     <button type="button" id="map-me">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Near me</button></div>
     <div id="maplist" role="region" aria-label="Events on the map"></div>
@@ -1141,9 +1190,13 @@ body.view-map::after{display:none}
     is "jinja". #}
 <div id="list">
 {%- for day in seed_feed %}
-  <div class="daymark"><b>{{ day.label|e }}</b><span>{{ day.year|e }}</span></div>
+  {# A real <h2> and a real <ul>: the day was a div that only looked like a
+     heading, and 438 rows were a flat run of divs, so there was nothing to jump
+     between and nothing to say how many events a day holds. #}
+  <h2 class="daymark"><b>{{ day.label|e }}</b><span>{{ day.year|e }}</span></h2>
+  <ul class="evlist">
   {%- for e in day.events %}
-  <div class="row">
+  <li class="row">
     <div class="idx"></div>
     <div>
       <div class="ttl">
@@ -1157,8 +1210,9 @@ body.view-map::after{display:none}
     </div>
     <div class="where"><b>{{ e.town|e }}</b> <span>{{ e.venue|e if e.venue else "" }}</span></div>
     <div class="kind">{{ categories.get(e.category, e.category)|e }}</div>
-  </div>
+  </li>
   {%- endfor %}
+  </ul>
 {%- endfor %}
 </div>
 </div>
@@ -1251,15 +1305,20 @@ body.view-map::after{display:none}
       {# No `capture` attribute: on a phone that forced the camera open and hid the
          photo library. Without it the browser offers both: take a photo OR pick
          an existing one from the album. #}
-      <input type="file" id="s-photo" accept="image/*" hidden>
-      <span class="snap-msg" id="snap-msg">Got a poster? We'll read it and fill in what we can, just check it after.</span>
+      {# .sr-only, not `hidden`: hidden takes the input out of the tab order and
+         off the accessibility tree entirely, so the flyer shortcut the About
+         panel advertises as the easy way in did not exist for anyone using a
+         keyboard or a screen reader. Visually hidden keeps it reachable; the
+         label is styled as the button and lights up via :focus-within. #}
+      <input type="file" id="s-photo" accept="image/*" class="sr-only">
+      <span class="snap-msg" id="snap-msg" role="status">Got a poster? We'll read it and fill in what we can, just check it after.</span>
     </div>
 
     <form class="form" id="sform"
           {% if submit_mode == 'endpoint' %}action="{{ submit_endpoint }}" method="POST" enctype="multipart/form-data"{% endif %}>
       {# Balanced two-per-row layout. Everything is required except Ends, Note and
          Link. Category is a <select> so it always has a value. #}
-      <div class="f-full"><label for="s-title">Event name *</label><input id="s-title" name="title" required placeholder="e.g. Vernissage Jasmine"><div class="hint">The event's own name, not the venue.</div></div>
+      <div class="f-full"><label for="s-title">Event name *</label><input id="s-title" name="title" required placeholder="e.g. Vernissage Jasmine" aria-describedby="hint-title"><div class="hint" id="hint-title">The event's own name, not the venue.</div></div>
       <div class="f-half"><label for="s-date">Date *</label><input type="date" id="s-date" name="date" required></div>
       <div class="f-half"><label for="s-time">Time *</label><input type="time" id="s-time" name="time" required></div>
       {# Town is a datalist, not free text: start typing and matching towns
@@ -1272,23 +1331,29 @@ body.view-map::after{display:none}
         <datalist id="townlist"></datalist></div>
       <div class="f-half"><label for="s-venue">Venue *</label>
         <input id="s-venue" name="venue" list="venuelist" required autocomplete="off"
-               placeholder="The place's name, e.g. Paloma Beach">
+               placeholder="The place's name, e.g. Paloma Beach" aria-describedby="venue-hint">
         <datalist id="venuelist"></datalist>
-        <div class="hint" id="venue-hint"></div></div>
+        {# A live region: this is the amber nudge that catches an address typed
+           where a venue name belongs, and it is worth hearing as you type. #}
+        <div class="hint" id="venue-hint" role="status"></div></div>
       <div class="f-half"><label for="s-cat">Category *</label>
-        <select id="s-cat" name="category">
+        {# `required` plus a blank first option. The star said required and the
+           field was not: skipping it silently filed the event under whatever
+           happened to be first in the list, which is Brocantes & fetes. #}
+        <select id="s-cat" name="category" required>
+          <option value="">Choose one…</option>
           {% for k, v in categories.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
         </select></div>
       <div class="f-half"><label for="s-end">Ends <i>(optional)</i></label><input type="date" id="s-end" name="end"></div>
-      <div class="f-full"><label for="s-email">Your email *</label><input type="email" id="s-email" name="email" required placeholder="you@email.com"><div class="hint">Just to confirm it's really you. Never shown on the site.</div></div>
+      <div class="f-full"><label for="s-email">Your email *</label><input type="email" id="s-email" name="email" required placeholder="you@email.com" aria-describedby="hint-email"><div class="hint" id="hint-email">Just to confirm it's really you. Never shown on the site.</div></div>
       <div class="f-full"><label for="s-note">Note <i>(optional)</i></label><input id="s-note" name="note" placeholder="Price, what to expect…"></div>
-      <div class="f-full"><label for="s-url">Link <i>(optional)</i></label><input id="s-url" name="url" placeholder="https://… a poster, Facebook event, venue page"><div class="hint">Handy proof, but not required.</div></div>
+      <div class="f-full"><label for="s-url">Link <i>(optional)</i></label><input id="s-url" name="url" placeholder="https://… a poster, Facebook event, venue page" aria-describedby="hint-url"><div class="hint" id="hint-url">Handy proof, but not required.</div></div>
       {% if submit_mode == 'endpoint' %}
       <div class="f-full"><label for="s-img">Poster image (optional)</label><input type="file" id="s-img" name="poster" accept="image/*"></div>
       {% endif %}
       <div class="f-full" style="display:flex;gap:8px;align-items:center">
         <button class="primary" type="submit">Submit for review</button>
-        <span id="smsg"></span>
+        <span id="smsg" role="alert"></span>
       </div>
     </form>
   {% endif %}
@@ -1387,7 +1452,7 @@ body.view-map::after{display:none}
       <div class="f-full"><label for="m-email" id="m-email-lab">Your email <i>(optional)</i></label><input type="email" id="m-email" placeholder="you@email.com"><div class="hint" id="m-email-hint">Only if you'd like a reply. Never shown on the site.</div></div>
       <div class="f-full" style="display:flex;gap:8px;align-items:center">
         <button class="primary" type="submit" id="m-send">Send</button>
-        <span id="mmsg"></span>
+        <span id="mmsg" role="alert"></span>
       </div>
     </form>
   </div>
@@ -1432,7 +1497,9 @@ body.view-map::after{display:none}
 </nav>
 {%- endif %}
 
-<div class="foot">
+</main>
+
+<footer class="foot">
   <strong>Sources:</strong>
   <a href="https://brocabrac.fr/06/">Brocabrac</a> ·
   <a href="https://tango-argentin.fr/en/nice">Tango-Argentin</a> ·
@@ -1775,9 +1842,9 @@ function exhibRow(e, i, soonCut, newCut){
         ${e.free?'<span class="pill free">Free</span>':""}
         ${badge}
         ${ttl}
-        <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add to calendar" title="Add to calendar">${CAL_SVG}</button>
-        <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share this event" title="Share">${SHARE_SVG}</button>
-        <button class="cardbtn" data-fp="${esc(e.fingerprint)}" aria-label="Get a shareable card" title="Shareable card">${CARD_SVG}</button>
+        <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add ${esc(e.title)} to calendar" title="Add to calendar">${CAL_SVG}</button>
+        <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share ${esc(e.title)}" title="Share">${SHARE_SVG}</button>
+        <button class="cardbtn" data-fp="${esc(e.fingerprint)}" aria-label="Shareable card for ${esc(e.title)}" title="Shareable card">${CARD_SVG}</button>
       </div>
       ${desc?`<div class="sub">${desc}</div>`:""}
     </div>
@@ -1958,8 +2025,32 @@ function render(){
   syncPhoneBar(when, feed.length);
 
   const list=$("list"); list.innerHTML="";
-  if(!pairs.length){list.innerHTML='<div class="empty">Nothing matches those filters.<br><button type="button" class="emptyreset" id="emptyreset">Reset the filters</button></div>';
-    $("emptyreset").onclick=()=>$("reset").click(); return;}
+  if(!pairs.length){
+    // Name the gap in the visitor's own terms — their town, their day — and ask
+    // for it. The form opens with both already filled in.
+    const towns=[...townSel];
+    const where = q ? "" : towns.length===1 ? towns[0] : towns.length>1 ? "those towns" : "the 06";
+    const oneDay = from===to ? from : null;
+    const whenTxt = q ? "" :
+      oneDay ? (oneDay===TODAY ? "today" : oneDay===addDays(TODAY,1) ? "tomorrow" : "on "+fmtDay(oneDay))
+      : when==="weekend" ? "this weekend" : "";
+    const head = q
+      ? `Nothing here matches <b>${esc($("q").value.trim())}</b>.`
+      : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""} yet.`;
+    list.innerHTML=
+      '<div class="empty">'
+      + `<p class="empty-h">${head}</p>`
+      + '<p class="empty-p">If you know something that is on, this is where it goes. '
+      + 'No account, no fee, and you do not have to be in anyone\'s group.</p>'
+      + '<p><button type="button" class="empty-add" id="empty-add">Add an event</button></p>'
+      + '<button type="button" class="emptyreset" id="emptyreset">or reset the filters</button>'
+      + '</div>';
+    $("emptyreset").onclick=()=>$("reset").click();
+    $("empty-add").onclick=()=>openAdd({
+      town: towns.length===1 ? towns[0] : "",
+      date: oneDay && oneDay>=TODAY ? oneDay : "",
+    });
+    return;}
 
   // Built as ONE string and parsed once, rather than createElement +
   // innerHTML + appendChild per row. The old loop did that ~420 times on a
@@ -1970,7 +2061,11 @@ function render(){
   pairs.forEach(([slot,e])=>{
     const ongoing=e.start<slot;
     if(slot!==last){
-      html.push(`<div class="daymark"><b>${fmtDay(slot)}</b>${wxMark(slot)}<span>${fmtYr(slot)}</span></div>`);
+      // Close the previous day's list before opening the next one. Same shape as
+      // the seeded feed above: <h2> then <ul>, so headings and list counts both
+      // work for a screen reader.
+      if(last!==null) html.push(`</ul>`);
+      html.push(`<h2 class="daymark"><b>${fmtDay(slot)}</b>${wxMark(slot)}<span>${fmtYr(slot)}</span></h2><ul class="evlist">`);
       last=slot;
     }
     i++;
@@ -1989,7 +2084,7 @@ function render(){
     // is worse than either alone.
     const pr = (!e.cancelled && !e.free && e.price) ? `<span class="eprice">${esc(e.price)}</span>` : "";
     const sub = [tm, pr, desc].filter(Boolean).join(" · ");
-    html.push(`<div class="${cls}" data-fp="${esc(e.fingerprint)}">
+    html.push(`<li class="${cls}" data-fp="${esc(e.fingerprint)}">
       <div class="idx">${String(i).padStart(2,"0")}</div>
       <div class="rtime">${e.cancelled ? "" : esc(timeOn(e, slot))}</div>
       <div class="rbody">
@@ -2000,16 +2095,17 @@ function render(){
           ${e.online?'<span class="pill out">Online</span>':""}
           ${runBadge(e)}
           ${ttl}
-          <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add to calendar" title="Add to calendar">${CAL_SVG}</button>
-          <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share this event" title="Share">${SHARE_SVG}</button>
-          <button class="cardbtn" data-fp="${esc(e.fingerprint)}" aria-label="Get a shareable card" title="Shareable card">${CARD_SVG}</button>
+          <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add ${esc(e.title)} to calendar" title="Add to calendar">${CAL_SVG}</button>
+          <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share ${esc(e.title)}" title="Share">${SHARE_SVG}</button>
+          <button class="cardbtn" data-fp="${esc(e.fingerprint)}" aria-label="Shareable card for ${esc(e.title)}" title="Shareable card">${CARD_SVG}</button>
         </div>
         ${sub?`<div class="sub">${sub}</div>`:""}
       </div>
       <div class="where"><b>${esc(e.town)}</b>
         <span>${e.venue?esc(e.venue):""}</span></div>
-      <div class="kind">${esc(CATNAME[e.category]||e.category)}</div></div>`);
+      <div class="kind">${esc(CATNAME[e.category]||e.category)}</div></li>`);
   });
+  if(last!==null) html.push(`</ul>`);     // close the final day's list
   list.innerHTML=html.join("");
   syncPane();
 }
@@ -2601,11 +2697,19 @@ function drawMapList(){
       <span><b>${e.free ? '<span class="pill free">Free</span>' : ""}${esc(e.title)}</b><span class="w">${esc([till, where].filter(Boolean).join(" · "))}</span></span></button>`;
   });
   if(list.length > LIST_MAX) html += `<div class="ml-empty">${list.length - LIST_MAX} more. Zoom in, or choose a date, to see them.</div>`;
-  if(!list.length) html = `<div class="ml-empty">Nothing here for these filters. Move or zoom out the map.</div>`;
+  if(!list.length) html = `<div class="ml-empty">Nothing here for these filters. Move or zoom out the map &mdash; `
+    + `or <button type="button" class="linklike" id="map-add">add an event here</button>.</div>`;
   $("maplist").innerHTML = `<div class="ml-head"><b>${esc(head)}<small>${esc(sub)}</small></b>${picked ? '<button type="button" id="ml-all">Show all</button>' : ""}</div><div class="ml-body">${html}</div>`;
 }
 $("maplist").addEventListener("click", ev => {
   if(ev.target.closest("#ml-all")){ picked = null; drawMapList(); return; }
+  // Same invitation as the list's empty state, prefilled with the town the map
+  // is sitting on when there is exactly one selected.
+  if(ev.target.closest("#map-add")){
+    const towns=[...townSel];
+    openAdd({ town: towns.length===1 ? towns[0] : "" });
+    return;
+  }
   const b = ev.target.closest(".ml-ev"); if(!b) return;
   const e = FP_MAP.get(b.dataset.fp); if(!e) return;
   if(PHONE.matches) openEvent(b.dataset.fp, true);
@@ -3075,8 +3179,18 @@ if(HL_FP){
 
 // ---- add-event dialog ----
 const dlg = $("dlg");
-$("addbtn").onclick = () => dlg.showModal();
-if ($("add-top")) $("add-top").onclick = () => dlg.showModal();
+// One way into the form, so every invitation can carry what the person was
+// already looking at. Nothing already typed is overwritten.
+function openAdd(pre){
+  dlg.showModal();
+  if (!pre) return;
+  if (pre.town && $("s-town") && !$("s-town").value) $("s-town").value = pre.town;
+  if (pre.date && $("s-date") && !$("s-date").value) $("s-date").value = pre.date;
+  const first = pre.town ? $("s-title") : ($("s-title") || $("s-town"));
+  if (first) first.focus();
+}
+$("addbtn").onclick = () => openAdd();
+if ($("add-top")) $("add-top").onclick = () => openAdd();
 $("dlg-close").onclick = () => dlg.close();
 // Click the backdrop to dismiss — the dialog element itself fills the whole
 // viewport, so compare against its content box.
@@ -3519,36 +3633,45 @@ $("sform").addEventListener("submit", async ev => {
   const msg = $("smsg");
   const btn = $("sform").querySelector("button[type=submit]");
 
-  const bad = m => { msg.innerHTML = '<span class="err">' + m + '</span>'; };
+  // Writes the message AND takes you to the field it is about. Before this,
+  // pressing Submit with a bad town wrote a line into a div that is never
+  // announced and left focus on the button, so to a screen reader the button
+  // simply did nothing. Pass the id of the field at fault where there is one.
+  const bad = (m, id) => {
+    msg.innerHTML = '<span class="err">' + m + '</span>';
+    document.querySelectorAll('#sform [aria-invalid]')
+            .forEach(el => el.removeAttribute('aria-invalid'));
+    if (id && $(id)) { $(id).setAttribute('aria-invalid', 'true'); $(id).focus(); }
+  };
 
   // Required: everything except Ends, Note and Link.
-  if (!g("s-title")) { bad("Please add an event name."); return; }
+  if (!g("s-title")) { bad("Please add an event name.", "s-title"); return; }
 
   // Town must be one already on the site — the datalist suggests them, this
   // enforces it. We store the canonical spelling, so "nice"/"NICE" -> "Nice".
   const townCanon = TOWN_CANON.get(g("s-town").toLowerCase());
-  if (!townCanon) { bad("Pick a town from the list as you type."); return; }
-  if (!g("s-venue")) { bad("Please add a venue."); return; }
+  if (!townCanon) { bad("Pick a town from the list as you type.", "s-town"); return; }
+  if (!g("s-venue")) { bad("Please add a venue.", "s-venue"); return; }
 
   const email = g("s-email");
-  if (!email) { bad("Please add your email."); return; }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { bad("That email address doesn't look right."); return; }
+  if (!email) { bad("Please add your email.", "s-email"); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { bad("That email address doesn't look right.", "s-email"); return; }
 
   // Date + time. An events site is about what's coming up, so a past date is
   // almost always a typo — catch it kindly rather than via a DB constraint.
   const startD = g("s-date");
-  if (!startD) { bad("Please add a date."); return; }
-  if (startD < TODAY) { bad("That date is in the past. Pick an upcoming date."); return; }
+  if (!startD) { bad("Please add a date.", "s-date"); return; }
+  if (startD < TODAY) { bad("That date is in the past. Pick an upcoming date.", "s-date"); return; }
   const endD = g("s-end");
-  if (endD && endD < startD) { bad("The end date can't be before the start date."); return; }
-  if (!g("s-time")) { bad("Please add a start time."); return; }
+  if (endD && endD < startD) { bad("The end date can't be before the start date.", "s-end"); return; }
+  if (!g("s-time")) { bad("Please add a start time.", "s-time"); return; }
 
   // Link is OPTIONAL now (the email identifies the submitter). Validate if given.
   const raw = g("s-url");
   if (raw) {
     let u;
-    try { u = new URL(raw); } catch { bad("That link isn't a valid URL."); return; }
-    if (u.protocol !== "https:" && u.protocol !== "http:") { bad("The link must start with http:// or https://."); return; }
+    try { u = new URL(raw); } catch { bad("That link isn't a valid URL.", "s-url"); return; }
+    if (u.protocol !== "https:" && u.protocol !== "http:") { bad("The link must start with http:// or https://.", "s-url"); return; }
   }
 
   // Duplicate guard: if this looks already listed, warn once and turn the button

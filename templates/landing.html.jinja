@@ -50,7 +50,11 @@ h1 em{font-style:normal;color:var(--accent)}
 .lede .fr{display:block;margin-top:6px;color:var(--muted);font-size:15px}
 .count{margin:22px 0 0;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
   border-top:1px solid var(--ink);padding-top:10px}
-.daymark{display:flex;align-items:baseline;gap:10px;margin-top:26px;padding-bottom:5px;border-bottom:1px solid var(--rule)}
+/* An <h2> now, so a screen reader can step from day to day; the sizes are
+   set on the children, so the heading defaults are neutralised here. */
+.daymark{display:flex;align-items:baseline;gap:10px;margin-top:26px;padding-bottom:5px;border-bottom:1px solid var(--rule);
+  font-size:1rem;font-weight:400}
+.evlist{list-style:none;margin:0;padding:0}
 .daymark b{font-size:18px;letter-spacing:-.01em}
 .daymark span{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
 .row{display:grid;grid-template-columns:64px 1fr 210px;gap:14px;padding:13px 0;border-bottom:1px solid var(--rule)}
@@ -95,7 +99,7 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
 </div>
 
 <h1>{{ page.h1_pre }}<em>{{ page.h1_em }}</em></h1>
-<p class="lede">{{ page.lede }}<span class="fr">{{ page.lede_fr }}</span></p>
+<p class="lede">{{ page.lede }}<span class="fr" lang="fr">{{ page.lede_fr }}</span></p>
 
 <p class="count">{{ page.count }} listed{% if page.window_note %} · {{ page.window_note }}{% endif %}</p>
 
@@ -103,31 +107,35 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
     their start date they would put a heading from two months ago at the top of
     a page about what is on now. #}
 {% if page.ongoing %}
-<div class="daymark"><b>Running now</b><span>visit any day</span></div>
+<h2 class="daymark"><b>Running now</b><span>visit any day</span></h2>
+  <ul class="evlist">
   {%- for e in page.ongoing %}
-  <div class="row">
+  <li class="row">
     <div class="t">{{ e.until }}</div>
     <div>
       <div class="ttl"><a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.free %}<span class="free">Free</span>{% endif %}</div>
       {%- if e.note %}<div class="sub">{{ e.note }}</div>{% endif %}
     </div>
     <div class="where"><b>{{ e.town }}</b>{% if e.venue %}<span> · {{ e.venue }}</span>{% endif %}</div>
-  </div>
+  </li>
   {%- endfor %}
+  </ul>
 {% endif %}
 
 {% for day, items in page.days %}
-<div class="daymark"><b>{{ day.label }}</b><span>{{ day.year }}</span></div>
+<h2 class="daymark"><b>{{ day.label }}</b><span>{{ day.year }}</span></h2>
+  <ul class="evlist">
   {%- for e in items %}
-  <div class="row">
+  <li class="row">
     <div class="t">{{ e.time or "—" }}</div>
     <div>
       <div class="ttl"><a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.free %}<span class="free">Free</span>{% endif %}</div>
       {%- if e.note %}<div class="sub">{{ e.note }}</div>{% endif %}
     </div>
     <div class="where"><b>{{ e.town }}</b>{% if e.venue %}<span> · {{ e.venue }}</span>{% endif %}</div>
-  </div>
+  </li>
   {%- endfor %}
+  </ul>
 {% endfor %}
 
 {% if not page.days and not page.ongoing %}
