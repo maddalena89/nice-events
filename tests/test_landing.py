@@ -118,7 +118,7 @@ def test_jsonld_never_describes_rows_that_were_trimmed_off(tmp_path):
     html = (tmp_path / "in" / "vence" / "index.html").read_text(encoding="utf-8")
     blob = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1)
     doc = json.loads(blob.replace("\\u003c", "<").replace("\\u003e", ">").replace("\\u0026", "&"))
-    rows = html.count('<div class="row">')
+    rows = html.count('<li class="row">')
     assert doc["numberOfItems"] == landing.MAX_JSONLD <= rows
 
 
