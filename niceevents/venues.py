@@ -37,7 +37,7 @@ import re
 import unicodedata
 from typing import Optional
 
-from .models import canon_town, slugify
+from .models import canon_town, is_town, slugify
 
 # ------------------------------------------------------------------ pieces
 
@@ -352,3 +352,63 @@ def canonicalise(events: list[dict]) -> int:
         if address and address != final:
             e["address"] = address
     return changed
+
+
+# ------------------------------------------------------- one place, one key
+
+#: What arrives in the venue field but is not a place anyone can go to: a bare
+#: street address ("8 rue Spitalieri", 5 listings; "2 rue La Bruyère", 7), a
+#: stop on the mobile library's round ("Arrêt de bus « Lycée Massena »"), a
+#: source's own banner, the town repeating itself, or the word "Le" alone.
+#: The page already drops these from its Venues view — but not from the panel
+#: under an event, which is why whatsonnice.com today offers "Also at Online
+#: event that day" with 212 online listings behind it, and "Also at 8 rue
+#: Spitalieri".
+_NOT_A_PLACE = re.compile(
+    r"^(\d|rue\b|avenue\b|av\b|boulevard\b|bd\b|bvd\b|route\b|rte\b|chemin\b"
+    r"|via\b|corso\b|arrets?\b|agenda tango|ilovenice|swingin'?nice"
+    r"|restaurant of the week|centre-ville|vieux nice|gymnase$)")
+
+
+def index(events: list[dict], today: str) -> list[dict]:
+    """Give every event at a real place its venue's key, in place, and return
+    the venues: one row per place, with the name to show and the letter to file
+    it under.
+
+    An event with no ``venueKey`` has no place to point at, and both clients
+    read it that way: no Venues row, no "Coming up at …" panel.
+
+    The name shown drops anything after the first comma — "Anthéa, Antipolis
+    Théâtre d'Antibes" is Anthéa, and a phone row has no space for the rest.
+    The key is built from that shortened name, which joins the only pair
+    :func:`clean` leaves apart: "Archives municipales de Cannes, Villa
+    Montrose" and ", espace Calmette" are two rooms of one building. That is a
+    comma clause, not a named hall — the halls this deliberately keeps apart
+    ("- La Cuisine", "- Les Franciscains") are separated by a dash and survive.
+    """
+    groups: dict[str, dict] = {}
+    for e in events:
+        raw, town = e.get("venue"), e.get("town") or ""
+        if not raw or e.get("online") or (e.get("end") or e["start"]) < today:
+            continue
+        name = str(raw).split(",", 1)[0].strip().rstrip(" ,·-")
+        folded = _fold(name)
+        if (len(name) < 3 or folded == _fold(town)
+                or _NOT_A_PLACE.match(folded) or is_town(name)):
+            continue
+        k = (key(name, town) or folded) + "|" + town
+        e["venueKey"] = k
+        g = groups.setdefault(k, {"key": k, "town": town, "names": {}})
+        g["names"][name] = g["names"].get(name, 0) + 1
+
+    out = []
+    for g in groups.values():
+        # The spelling most listings use; ties go to the shorter one.
+        name = max(g["names"].items(), key=lambda kv: (kv[1], -len(kv[0])))[0]
+        out.append({"key": g["key"], "name": name[:1].upper() + name[1:],
+                    "town": g["town"],
+                    # Filed under its own name, not under "The": La Zonmé sits
+                    # with the Z's.
+                    "sort": re.sub(r"^(le |la |les |l'\s?)", "", _fold(name))})
+    out.sort(key=lambda v: (v["sort"], v["town"]))
+    return out

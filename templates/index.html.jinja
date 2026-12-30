@@ -842,14 +842,26 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .ev-go{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;
    background:var(--ink);color:var(--paper);text-decoration:none;font-size:0.75rem;font-weight:700;
    letter-spacing:.1em;text-transform:uppercase;text-align:center;padding:0 12px}
- .ev-also-h{font-size:0.6562rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
-   padding:6px 0 7px;border-bottom:2px solid var(--ink)}
- .ev-also{display:grid;grid-template-columns:2.9rem minmax(0,1fr);gap:12px;width:100%;text-align:left;
-   border:0;border-bottom:1px solid var(--rule);background:none;padding:12px 0;min-height:0;
-   font-size:0.9375rem;letter-spacing:0;text-transform:none;font-weight:700;color:var(--ink)}
- .ev-also:hover{background:none;color:var(--accent-text)}
- .ev-also span{font-variant-numeric:tabular-nums}
 }
+
+/* The panel under an event, listing what else is on at the same place. These
+   four rules used to sit inside the phone block above, so a shared ?e= link
+   opened on a laptop drew the panel with no styling at all. The when column is
+   5.6rem, not 2.9rem, because it now holds "Sat 16 Jan" over a time rather than
+   a time alone. */
+.ev-also-h{font-size:0.6562rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;
+  padding:6px 0 7px;border-bottom:2px solid var(--ink)}
+.ev-also{display:grid;grid-template-columns:5.6rem minmax(0,1fr);gap:12px;width:100%;text-align:left;
+  border:0;border-bottom:1px solid var(--rule);background:none;padding:12px 0;min-height:0;
+  font-size:0.9375rem;letter-spacing:0;text-transform:none;font-weight:700;color:var(--ink)}
+.ev-also:hover{background:none;color:var(--accent-text)}
+.ev-also span{font-variant-numeric:tabular-nums;line-height:1.3}
+.ev-allv{display:inline-block;font-size:.8125rem;font-weight:700;padding:12px 0;
+  color:var(--accent-text);text-decoration:none;background:none;border:0;cursor:pointer;
+  /* The sheet uppercases and tracks out its buttons; this one is a sentence, and
+     setting it apart from the uppercase heading right above it is the point. */
+  text-transform:none;letter-spacing:normal;text-align:left;min-height:0}
+.ev-allv:hover{text-decoration:underline;text-underline-offset:3px}
 
 /* ---------- large touch screens: list and event side by side ----------
    A foldable opened up (roughly 640-900px wide) is two phones' worth of width.
@@ -1606,6 +1618,7 @@ body.view-map::after{display:none}
 
 
 <script id="data" type="application/json">{{ events_json }}</script>
+<script id="venuedata" type="application/json">{{ venues_json }}</script>
 <script>
 const EVENTS = JSON.parse(document.getElementById("data").textContent);
 // Every category an event belongs to, primary first. An event can be two things
@@ -2049,10 +2062,9 @@ const words = s => " " + fold(s).replace(/[^a-z0-9]+/g," ").trim() + " ";
 //   tag     a category KEY, matched exactly — never its display name as text,
 //           or "club" sweeps in the whole "Clubs & other" category, blood
 //           drives and scrabble afternoons included.
-//   venues  venueKey() fragments, by hand, for rooms whose name says nothing.
+//   venues  kindKey() fragments, by hand, for rooms whose name says nothing.
 //           117 venue groups carrying 441 events never declare a type; these
 //           twenty cover most of those events and the long tail pays nothing.
-const venueKey = v => fold(v).replace(/[^a-z0-9]+/g, " ").replace(/\b(le|la|les|l|de|du|des|d|salle|saint|st|sainte|ste)\b/g, " ").replace(/\s+/g, " ").trim();
 const KINDS = {
   bar:        {ask:"bar bars pub pubs brasserie taverne bistrot apero aperitif cocktail cocktails biere beer drinks boire verre guinguette",
                name:"bar bars pub pubs brasserie brasseries taverne bistrot bistro guinguette cave caves",
@@ -2092,8 +2104,14 @@ const KINDASK = {};                 // a typed word -> the kind it names
 for(const k in KINDS) for(const a of KINDS[k].ask) if(!(a in KINDASK)) KINDASK[a]=k;
 // Appended to a haystack as markers — "~bar" — so an ordinary search cannot hit
 // them by accident: " bar" is not inside " ~bar ".
+// A venue name folded to bare words, for matching the hand-listed fragments
+// above. Grouping venues is NOT done here — venues.py decides that at build
+// time and ships the answer as `venueKey`; this only has to recognise a name.
+const kindKey = v => fold(v).replace(/[^a-z0-9]+/g, " ")
+  .replace(/\b(le|la|les|l|de|du|des|d|salle|saint|st|sainte|ste)\b/g, " ")
+  .replace(/\s+/g, " ").trim();
 function kindMarks(venue, tags){
-  const n = words(venue||""), k = venueKey(venue||""), out = [];
+  const n = words(venue||""), k = kindKey(venue||""), out = [];
   for(const key in KINDS){ const c = KINDS[key];
     if(c.name.some(w => n.includes(" "+w+" ")) ||
        (tags && c.tag.some(t => tags.includes(t))) ||
@@ -3113,74 +3131,34 @@ $("maplist").addEventListener("click", ev => {
 });
 
 // ---------- venues ----------
-// The same room arrives under several spellings: "Les distilleries idéales",
-// "Arty Studio, 25 bis Rue Gubernatis", "Francis-Gag (Théâtre)". They are joined
-// on the words that matter, address and punctuation dropped, and the spelling
-// most listings use is the one shown.
-const STREET = "rue|avenue|av|bd|boulevard|bvd|place|pl|quai|chemin|route|rte|prom|promenade|impasse|allee|allees|via|corso|cor|cours|descente|esplanade|montee|traverse";
-const STREET_RE = new RegExp(`^(\\d+\\s*(bis|ter)?\\s*[,/]?\\s*(\\d+\\s*)?)(${STREET})?\\b|^(rue|avenue|av|boulevard|bd|bvd|route|rte|chemin|via|corso)\\b`);
-function venueName(raw){
-  let v = raw.replace(/\s+/g, " ").trim();
-  const par = v.match(/^(.+?)\s*\((.+)\)$/);          // "Eau Vive (Théâtre de l')"
-  if(par && /^l['’]$/i.test(par[2])) v = "L'" + par[1];      // "Entre-Pont (L')"
-  else if(par && par[2].toLowerCase() === "centre culturel") v = par[1];
-  else if(par && /th[eé][aâ]tre|^centre culturel/i.test(par[2])){
-    const pre = par[2].charAt(0).toUpperCase() + par[2].slice(1);
-    v = /['’]$/.test(pre) ? pre + par[1] : pre + " " + par[1];
-  }
-  v = v.split(",")[0];
-  v = v.replace(/\s+-\s+[A-ZÉÈ' -]+$/, m => TOWN_CANON.has(m.replace(/^\s+-\s+/, "").toLowerCase()) ? "" : m);
-  v = v.replace(/\s+-?\s*Nice$/, (m, at) => at > 14 && /-/.test(m) ? "" : m);
-  // "Espace Jean Gabin Place de la Gare routière": an address with no comma.
-  const cut = v.search(/\s+\d+([/-]\d+)?\s*(bis|ter)?,?\s+(rue|avenue|av\.?|bd|boulevard|place|quai|chemin|route)\b/i);
-  if(cut > 4) v = v.slice(0, cut);
-  // The same without a number: "Allianz Riviera Boulevard des jardiniers". Only
-  // when the word before is a name, so "Maison de la Rue" keeps its street.
-  const st = v.match(/^(.{5,}?)\s+(Boulevard|Avenue|Rue|Quai|Chemin|All[ée]es?|Place d|bd)\b/);
-  if(st && !/(^|\s)(de|la|du|des|le|les|l|et|-|à)$/i.test(st[1])) v = st[1];
-  v = v.trim().replace(/[ ,·-]+$/, "");
-  return VENUE_ALIAS[fold(v)] || v;
-}
-// Spellings no rule could join safely. Left side: lower case, no accents.
-const VENUE_ALIAS = {
-  "distilleries ideale": "Les distilleries idéales", "cum - centre universitaire mediterraneen": "Centre Universitaire Méditerranéen",
-  "salle blackbox": "Salle Black Box", "musee des beaux-arts jules cheret": "Musée des Beaux-Arts",
-  "centre culturel de la providence": "Centre Culturel la Providence", "frigo": "Frigo 16", "frigo 16 · le 109": "Frigo 16",
-  "villa st exupery": "Villa Saint Exupéry", "hostel villa saint exupery beach": "Villa Saint Exupéry",
-  "cdn - theatre national de nice": "Théâtre National de Nice - Les Franciscains", "casino barriere le ruhl nice 1": "Casino Barrière Le Ruhl",
-  "theatre national de nice - salle de la cuisine": "Théâtre National de Nice - La Cuisine",
-  "theatre national de nice - salle des franciscains": "Théâtre National de Nice - Les Franciscains",
-  "tour - animanice gorbella": "Centre AnimaNice Gorbella", "la tour (theatre de la) - animanice gorbella": "Théâtre de la Tour",
-  "espace laure ecard boulevard saint-roch": "Espace Laure Ecard", "stade allianz riviera bd des jardiniers": "Allianz Riviera",
-  "cinematheque": "Cinémathèque de Nice",
-};
-// What some sources put in the venue field that is not a place.
-const NOT_VENUE = /^(agenda tango|ilovenice|swingin'?nice|restaurant of the week|centre-ville|vieux nice|gymnase$)/;
-// venueKey moved up beside KINDS: kindMarks() needs it during the first render.
-let VENUES = null, vnSort = "az", vnOpen = null;
+// Which place an event is at is decided once, at build time, by
+// niceevents/venues.py, and arrives as `venueKey` with one row per place in
+// #venuedata. What used to live here — venueName(), venueKey(), VENUE_ALIAS,
+// STREET_RE, NOT_VENUE, about 150 lines of regex — folded nothing the Python
+// had not already folded: measured on the feed of 30 Dec 2026 it merged one
+// group out of 428, and that one was the comma split, which venues.py does.
+// Two copies in two languages is also how the two alias tables ended up
+// disagreeing about the Musée des Beaux-Arts.
+const VENUE_ROWS = JSON.parse(document.getElementById("venuedata").textContent);
+let VENUES = null, VENUE_BY_KEY = null, vnSort = "az", vnOpen = null;
 function buildVenues(){
+  const named = new Map(VENUE_ROWS.map(v => [v.key, v]));
   const by = new Map();
   EVENTS.forEach(e => {
-    if(e.online || e.cancelled || !e.venue || (e.end || e.start) < TODAY) return;
-    const name = venueName(e.venue), f = fold(name);
-    // An address, a bus stop or the town's own name is not a venue.
-    if(name.length < 3 || f === fold(e.town) || STREET_RE.test(f) || /^(arret|arrets)\b/.test(f) || NOT_VENUE.test(f) || TOWN_CANON.has(name.toLowerCase())) return;
-    const k = (venueKey(name) || f) + "|" + e.town;
-    if(!by.has(k)) by.set(k, {key: k, town: e.town, names: new Map(), raws: new Map(), events: []});
-    const v = by.get(k);
-    v.names.set(name, (v.names.get(name) || 0) + 1);
-    v.events.push(e);
+    if(!e.venueKey || e.cancelled || (e.end || e.start) < TODAY) return;
+    if(!by.has(e.venueKey)){
+      const row = named.get(e.venueKey);
+      if(!row) return;                     // a key with no row: nothing to name it
+      by.set(e.venueKey, {...row, events: []});
+    }
+    by.get(e.venueKey).events.push(e);
   });
   VENUES = [...by.values()].map(v => {
-    v.name = [...v.names.entries()].sort((a,b) => b[1]-a[1])[0][0];
-    v.name = v.name.charAt(0).toUpperCase() + v.name.slice(1);
-    v.hay = words([v.name, v.town, ...v.names.keys()].join(" ")) +
-            [...v.names.keys()].map(n => kindMarks(n, null)).join("");
-    // Filed under its own name, not under "The": La Zonmé sits with the Z's.
-    v.sort = fold(v.name).replace(/^(le |la |les |l['’] ?)/, "");
+    v.hay = words([v.name, v.town].join(" ")) + kindMarks(v.name, null);
     v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));
     return v;
   });
+  VENUE_BY_KEY = new Map(VENUES.map(v => [v.key, v]));
 }
 function renderVenues(){
   if(!VENUES) buildVenues();
@@ -3408,9 +3386,25 @@ function openEvent(fp, push){
     ? `<a href="${esc(e.url)}" target="_blank" rel="noopener nofollow">${esc(e.title)}</a>`
     : esc(e.title);
   // Everything else on at the same place that day, so one good venue leads to the next.
-  const also = e.venue ? EVENTS.filter(x => x !== e && x.venue === e.venue && x.town === e.town &&
-      !x.cancelled && overlaps(x, day, day) && !isStanding(x))
-    .sort((a,b)=>(a.time||"99").localeCompare(b.time||"99")).slice(0, 6) : [];
+  // Everything else still to come at the same place, counted from this event's
+  // own day. "That day" asked a much narrower question than a venue name
+  // raises: you read "Théâtre Francis-Gag" and want to know what else is on
+  // there, not only what else is on there this Thursday. Same-day showed under
+  // about 624 of the 2017 listings; this shows under 1272. Counting from the
+  // event's day rather than from today keeps the four things a library runs on
+  // one morning at the top, where counting from today would push them under six
+  // earlier dates elsewhere in its programme.
+  //
+  // Matching is on venueKey, not on the venue string, so the four spellings of
+  // Palais Nikaïa are one place — and so an event whose venue field holds an
+  // address, a bus stop or "Online event" has no panel at all. That last one is
+  // why the site has been offering "Also at Online event that day" over 212
+  // online listings.
+  if(!VENUES) buildVenues();
+  const vn = e.venueKey && VENUE_BY_KEY.get(e.venueKey);
+  const alsoAll = vn ? vn.events.filter(x => x.fingerprint !== e.fingerprint &&
+      !isStanding(x) && (x.end || x.start) >= day) : [];
+  const also = alsoAll.slice(0, 6);
   $("ev-day").textContent = fmtDay(day).split(" ").slice(0,2).join(" ");
   const html = `
     <div class="ev-kind">${tagsOf(e).map(t=>esc(CATNAME[t]||t)).join(" · ")}${e.free?' · <span style="color:var(--accent-text)">Free</span>':""}</div>
@@ -3430,8 +3424,9 @@ function openEvent(fp, push){
       <button type="button" class="cardbtn" data-fp="${esc(e.fingerprint)}">${CARD_SVG}<span>Card</span></button>
     </div>
     ${e.url?`<a class="ev-go" href="${esc(e.url)}" target="_blank" rel="noopener nofollow">Full details on ${esc(host(e.url))}${OUT_SVG}</a>`:""}
-    ${also.length?`<div><div class="ev-also-h">Also at ${esc(e.venue)} that day</div>
-      ${also.map(x=>`<button type="button" class="ev-also" data-fp="${esc(x.fingerprint)}"><span>${esc(x.time||"")}</span>${esc(x.title)}</button>`).join("")}</div>`:""}`;
+    ${also.length?`<div><div class="ev-also-h">Coming up at ${esc(vn.name)}</div>
+      ${also.map(x=>`<button type="button" class="ev-also" data-fp="${esc(x.fingerprint)}"><span>${esc(popDay(x))}${timeOn(x, nextShow(x))?"<br>"+esc(timeOn(x, nextShow(x))):""}</span>${esc(x.title)}</button>`).join("")}
+      ${alsoAll.length > also.length ? `<button type="button" class="ev-allv" data-v="${esc(vn.key)}">All ${alsoAll.length} at ${esc(vn.name)}</button>` : ""}</div>`:""}`;
   if(inPane){
     // Side by side: fill the right half, keep the list where it is.
     paneFp = fp;
@@ -3462,10 +3457,16 @@ addEventListener("popstate", () => {
   else if($("evsheet").open) $("evsheet").close();
 });
 $("ev-body").addEventListener("click", ev => {
+  const all = ev.target.closest(".ev-allv");
+  // The whole programme: close the sheet first, because goVenue() scrolls the
+  // page underneath it and a modal dialog would swallow that.
+  if(all){ closeEvent(); goVenue(all.dataset.v); return; }
   const b = ev.target.closest(".ev-also"); if(!b) return;
   openEvent(b.dataset.fp, true);
 });
 $("evpane").addEventListener("click", ev => {
+  const all = ev.target.closest(".ev-allv");
+  if(all){ goVenue(all.dataset.v); return; }
   const b = ev.target.closest(".ev-also"); if(!b) return;
   openEvent(b.dataset.fp, false);
 });

@@ -1916,6 +1916,14 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # data, and anyone already reading events.json.
     for e in events:
         e["tags"] = [e["category"]] + extra_categories(e.get("title"), e["category"])
+    # Which place each event is at, worked out once here rather than twice more
+    # in two other languages. The page and the app both read `venueKey`; an
+    # event without one is at an address, a bus stop or nowhere, and neither
+    # client offers it a venue page. The template used to do this itself in
+    # about 150 lines of regex — measured against this, that copy merged one
+    # group out of 428, because venues.canonicalise() has already folded the
+    # spellings upstream.
+    venue_list = venues.index(events, date.today().isoformat())
     stats = db.stats(conn)
 
     out = Path(out_dir)
@@ -1928,6 +1936,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
             {
                 "generated": datetime.utcnow().isoformat(timespec="seconds") + "Z",
                 "count": len(events),
+                "venues": venue_list,
                 "events": events,
             },
             ensure_ascii=False,
@@ -2050,6 +2059,13 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         # baked into the served HTML it is read on the first crawl, whereas
         # anything assembled by JavaScript depends on the crawler choosing to
         # render the page, which is slower and not guaranteed.
+        # One row per place, so the page does not have to work out which
+        # listings belong together — venues.index() already did, and the app
+        # reads the same answer. Names only; the page groups its own events on
+        # `venueKey`.
+        venues_json=_ld_escape(
+            json.dumps(venue_list, ensure_ascii=False, separators=(",", ":"))
+        ),
         events_jsonld=_events_jsonld(events, base),
         site_jsonld=_site_jsonld(base) if base else "",
         town_links=town_links,

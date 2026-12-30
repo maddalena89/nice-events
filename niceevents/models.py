@@ -450,6 +450,15 @@ def canon_town(raw: Optional[str], postcode: Optional[str] = None) -> str:
     return (raw or "").strip() or "Unknown"
 
 
+def is_town(raw: Optional[str]) -> bool:
+    """Is this string the name of a town we know, rather than anything else?
+
+    `canon_town` cannot answer this: it echoes back whatever it does not
+    recognise, so it is truthy for every venue name ever written.
+    """
+    return bool(raw) and slugify(raw) in _TOWN_CANON
+
+
 # ------------------------------------------------------------------- dates
 
 _FR_MONTHS = {
