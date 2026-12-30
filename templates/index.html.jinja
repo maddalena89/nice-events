@@ -2118,6 +2118,97 @@ const qwords = s => fold(s).replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(
 const hits = (h, t) => { const k = KINDASK[t];
   return k ? (h.includes(" ~"+k+" ") || h.includes(" "+t+" ")) : h.includes(" "+t); };
 const matchQ = (e, qs) => { const h = hay(e); return qs.every(t => hits(h, t)); };
+// ---------- "bap" is "bar" ----------
+// Built on the FIRST search that finds nothing, never on page load: it is one
+// pass over every listing, and most visits never mistype anything.
+// Only words that appear in three or more listings are candidates. That one
+// floor is what stops "rugby" becoming "ruby", which is in a single listing.
+// Words that carry no search meaning. Without this, "andy" corrects to "and".
+const SPELL_STOP = new Set(("the and for with from this that are was des les une uns aux sur par pas que qui "+
+"dans avec pour sans sous chez tous tout toute mais donc car est ete son ses mes tes nos vos leur plus "+
+"moins tres bien deux trois cette ces mon ton moi toi lui elle nous vous ils eux you your our all any "+
+"new one two not but has have had will can may off out via per info infos date dates heure heures jour "+
+"jours ans annee annees event events").split(" "));
+// Towns stay known even in a week when nothing is on there. Without this, with
+// no Èze listing in the feed, "eze" corrected to "eve" — which matches hundreds
+// of listings, because "eve" starts "event".
+const SPELL_TOWNS = ("nice antibes menton cannes eze vence monaco grasse biot sospel cagnes beaulieu "+
+"villefranche mougins valbonne roquebrune mandelieu carros contes tende breil levens falicon").split(" ");
+let SP = null;
+function spellBuild(){
+  const df = new Map();
+  for(const e of EVENTS) for(const w of new Set(hay(e).split(" "))){
+    if(w.length < 3 || w[0] === "~" || SPELL_STOP.has(w)) continue;
+    df.set(w, (df.get(w)||0) + 1);
+  }
+  // Every word someone might type for a KIND, plus the towns, are always in and
+  // always win a tie. Frequency alone sends the owner's own example to the wrong
+  // place: "bap" has hundreds of candidates and "cap" — Cap-d'Ail, Cap 3000 —
+  // beats "bar" on count. Preferring a kind word is what makes bap mean bar.
+  const kind = new Set([...SPELL_TOWNS, ...Object.keys(KINDASK)]);
+  const W=[], F=[], M=[], KW=[], byLen={};
+  const bits = w => { let m=0; for(let i=0;i<w.length;i++){const c=w.charCodeAt(i)-97; if(c>=0&&c<26) m|=1<<c;} return m; };
+  for(const w of new Set([...df.keys(), ...kind])){
+    const f = df.get(w) || 0;
+    if(!kind.has(w) && f < 3) continue;
+    const i = W.length; W.push(w); F.push(f); M.push(bits(w)); KW.push(kind.has(w));
+    (byLen[w.length] = byLen[w.length] || []).push(i);
+  }
+  SP = {W, F, M, KW, byLen, set: new Set(W), bits};
+}
+const spellPop = x => { x=x-((x>>1)&0x55555555); x=(x&0x33333333)+((x>>2)&0x33333333);
+                        x=(x+(x>>4))&0x0f0f0f0f; return (x*0x01010101)>>24; };
+// Damerau, not plain Levenshtein: a swapped pair of letters must cost one, or
+// "conecrt" goes uncorrected — Levenshtein scores a transposition as two edits.
+// Banded to one cell either side and abandoned the moment a whole row exceeds 1.
+function spellDist(a, b){
+  const la=a.length, lb=b.length;
+  if(Math.abs(la-lb) > 1) return 2;
+  let p2=null, p=new Array(lb+1), c=new Array(lb+1);
+  for(let j=0;j<=lb;j++) p[j]=j;
+  for(let i=1;i<=la;i++){
+    c[0]=i; let best=9;
+    for(let j=1;j<=lb;j++){
+      const cost = a.charCodeAt(i-1)===b.charCodeAt(j-1) ? 0 : 1;
+      let v = Math.min(p[j]+1, c[j-1]+1, p[j-1]+cost);
+      if(i>1 && j>1 && a.charCodeAt(i-1)===b.charCodeAt(j-2) && a.charCodeAt(i-2)===b.charCodeAt(j-1))
+        v = Math.min(v, p2[j-2]+1);
+      c[j]=v; if(v<best) best=v;
+    }
+    if(best > 1) return 2;
+    p2=p; p=c; c=new Array(lb+1);
+  }
+  return p[lb];
+}
+function spellWord(q){
+  if(q.length < 3 || SP.set.has(q)) return null;   // a word of the data is never second-guessed
+  const qm = SP.bits(q), q0 = q.charCodeAt(0);
+  let best=null, bk=false, bs=-1, bsame=false;
+  for(let L=q.length-1; L<=q.length+1; L++){
+    const b = SP.byLen[L]; if(!b) continue;        // length window
+    for(const i of b){
+      if(spellPop(qm ^ SP.M[i]) > 2) continue;     // letter-set mask: almost nothing gets past
+      const w = SP.W[i], same = w.charCodeAt(0) === q0;
+      // Three letters may only be fixed within their own first letter, or "tag"
+      // becomes "gag" on its way to "tango". "bap" to "bar" still passes.
+      if(!same && q.length === 3) continue;
+      if(spellDist(q, w) > 1) continue;
+      const k = SP.KW[i], f = SP.F[i];
+      if(best===null || (k && !bk) || (k===bk && same && !bsame) || (k===bk && same===bsame && f > bs)){
+        best=w; bk=k; bs=f; bsame=same;
+      }
+    }
+  }
+  return best;
+}
+// Word by word, so "tagno nice" becomes "tango nice". null when nothing is worth
+// changing, which is nearly always.
+function spellQuery(qs){
+  const out = qs.map(w => spellWord(w) || w);
+  return out.some((w,i) => w !== qs[i]) ? out : null;
+}
+let spellOff = "";          // the query the visitor said to leave alone
+
 
 // Time of day. An event with no time given cannot be promised for the evening,
 // so it drops out once a time is chosen; a run with no set time (an exhibition)
@@ -2182,6 +2273,43 @@ function render(){
     (!freeOnly||e.free)&&inTod(e,tod)&&
     (!qs.length||matchQ(e,qs)));
   let wide = pick(qw);
+  // Two triggers, and the second is the interesting one.
+  //
+  // The first: the words as typed find NOTHING. Anything may be corrected then,
+  // because there is nothing to lose. Only when the correction itself finds
+  // something, though — claiming a fix over an empty list is worse than the
+  // empty list.
+  //
+  // The second exists because of the owner's own example. "bap" is not a dead
+  // end: it begins Baptiste, so it finds three listings and the first trigger
+  // never fires — yet nobody searching "bap" wants Jean-Baptiste Guegan. So a
+  // thin result is also corrected, but ONLY when every word that changed names
+  // a KIND of place, and only when the correction finds several times more.
+  // That gate is narrow on purpose. Measured over the real feed: of twenty
+  // genuine names someone might search — Ramiro, Solidor, Bonello, Matisse,
+  // Wagner, Isolde, Nikaia, Borriglione, Akathor, Zonmé, Chagall, Offenbach,
+  // Tipheret, Bianchi and the rest — eighteen are words of the data and so are
+  // never second-guessed at all, and the two that do have a near neighbour
+  // ("padel" to "adel", "rota" to "rosa") correct to something that is not a
+  // kind, so neither passes. "bap" to "bar", 3 listings to 119, is the only one
+  // that does.
+  let fixed = null;
+  if(qw.length && wide.length < 5 && typed !== spellOff){
+    if(!SP) spellBuild();
+    const c = spellQuery(qw);
+    const kindsOnly = c && c.every((w,i) => w === qw[i] || (w in KINDASK));
+    if(c && (!wide.length || kindsOnly)){
+      const alt = pick(c);
+      if(alt.length && (!wide.length || alt.length >= wide.length * 3)){ fixed = c; wide = alt; }
+    }
+  }
+  // Painted here and not beside the #qtip toggle above: `fixed` is a `let`
+  // declared on the line above, and reading it earlier in the same function is
+  // a temporal dead zone — render() threw on every keystroke.
+  $("qfix").hidden = !fixed;
+  if(fixed) $("qfix").innerHTML =
+    `<span aria-hidden="true">Nothing for <b>${esc(typed)}</b>. Showing <b>${esc(fixed.join(" "))}</b>.</span> `
+  + `<button type="button" aria-label="Search for ${esc(typed)} anyway">Search “${esc(typed)}” anyway</button>`;
   const base=audSel.size ? wide.filter(audOk) : wide;
   document.querySelectorAll("[data-aud]").forEach(el=>{
     const k=el.dataset.aud;
@@ -2232,7 +2360,8 @@ function render(){
   $("s-week").textContent=EVENTS.filter(e=>(showOnline||!e.online)&&
     (!freeOnly||e.free)&&overlaps(e,TODAY,w)).length;
   $("list-n").textContent = feed.length;
-  $("tally").textContent=`${feed.length} listing${feed.length===1?"":"s"}`+
+  $("tally").textContent=(fixed?`Showing ${fixed.join(" ")}. Nothing matches ${typed}. `:"")
+    +`${feed.length} listing${feed.length===1?"":"s"}`+
     (q?" · searching all towns and dates":
       (when==="pick"?` on ${fmtDay(from)}`:when?" in range":"")+
       (townSel.size===1?` · ${[...townSel][0]}`:townSel.size?` · ${townSel.size} towns`:""))+
@@ -2515,10 +2644,23 @@ if("IntersectionObserver" in window){
 document.querySelector(".slim-mark").onclick = e => { e.preventDefault(); scrollTo({top:0, behavior:"smooth"}); };
 $("slim-add").onclick = () => $("addbtn").click();
 
-$("q").oninput=render; $("day").onchange=render;
+// Typing is the one input that fires per keystroke, and a single letter still
+// matches hundreds of listings: building those rows measures 130 ms, against
+// 18 ms once the word is long enough to narrow things. A short wait also stops
+// #tally, which is role="status", announcing a new count for every letter of a
+// five-letter word. Short enough that finishing a word still feels immediate.
+let qTimer = 0;
+$("q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(render, 120); };
+$("day").onchange=render;
 // Tapping a suggested word searches it. Clears the category chips first, for the
 // same reason the band does: "tango" under Concerts is two events, and a
 // suggestion that lands on an almost-empty page teaches the wrong lesson.
+// "No, I meant what I typed." Remembers that exact query, however empty.
+$("qfix")?.addEventListener("click", ev => {
+  if(!ev.target.closest("button")) return;
+  spellOff = $("q").value.trim();
+  render();
+});
 $("qtip")?.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if(!b) return;
   active.clear(); syncCats();
