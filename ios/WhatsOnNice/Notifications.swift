@@ -146,6 +146,7 @@ enum Notifications {
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let feed = try? JSONDecoder().decode(Feed.self, from: data) else { return }
         try? data.write(to: FeedCache.file, options: .atomic)
+        await WidgetBridge.publish(feed: data)
         await planWeekend(from: feed.events)
     }
 }

@@ -40,6 +40,7 @@ struct WhatsOnNiceApp: App {
             RootView()
                 .environment(store)
                 .tint(Theme.accent)
+                .onOpenURL { if let link = WidgetLink($0) { store.open(link) } }
                 .task {
                     AppDelegate.store = store
                     await store.refresh()

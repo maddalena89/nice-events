@@ -35,19 +35,6 @@ enum DateFilter: Hashable {
     }
 }
 
-/// The town chosen on the welcome screen or in More. Nice until then; an empty
-/// value means the whole coast.
-enum HomeTown {
-    static let key = "home.town"
-    static var name: String { UserDefaults.standard.string(forKey: key) ?? "Nice" }
-    static var selection: Set<String> { name.isEmpty ? [] : [name] }
-    /// No town ticked means every real town: an online talk isn't on the coast.
-    /// Online events are still there under "Online" in the town list.
-    static func matches(_ e: Event, _ towns: Set<String>) -> Bool {
-        towns.isEmpty ? e.town != "Online" : towns.contains(e.town)
-    }
-}
-
 struct DaySection: Identifiable {
     let day: String
     let events: [Event]
@@ -103,6 +90,21 @@ final class EventStore {
         tab = .feed
     }
 
+    /// A tap on a widget. Widgets always show the home town, so the list does too.
+    func open(_ link: WidgetLink) {
+        switch link {
+        case .event(let slug): open(slug: slug)
+        case .saved: closeSheets += 1; tab = .saved
+        case .category(let key): towns = HomeTown.selection; showCategory(key)
+        case .tonight, .tomorrow, .weekend:
+            resetFilters()
+            dateFilter = link == .tonight ? .tonight : link == .tomorrow ? .tomorrow : .weekend
+            feedPath = []
+            closeSheets += 1
+            tab = .feed
+        }
+    }
+
     private var pendingSlug: String?
 
     /// From a notification: open that event's page on the list tab.
@@ -131,6 +133,7 @@ final class EventStore {
 
     init() {
         saved = Self.readSaved()
+        WidgetBridge.publish(saved: saved)
         // Read the stored listings off the main thread, so the first screen
         // appears at once instead of waiting on a 1.3 MB file.
         Task {
@@ -156,6 +159,7 @@ final class EventStore {
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             if apply(data) {
                 try? data.write(to: Self.cacheFile, options: .atomic)
+                await WidgetBridge.publish(feed: data)
                 loadError = nil
                 await Notifications.planWeekend(from: events)
             }
@@ -194,6 +198,7 @@ final class EventStore {
     func setHome(_ town: String?) {
         UserDefaults.standard.set(town ?? "", forKey: HomeTown.key)
         towns = HomeTown.selection
+        WidgetBridge.publish(saved: saved)
     }
     func useHomeTown() { towns = HomeTown.selection }
 
@@ -321,6 +326,7 @@ final class EventStore {
 
     private func persistSaved() {
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.savedKey) }
+        WidgetBridge.publish(saved: saved)
     }
 
     private static func readSaved() -> [Event] {

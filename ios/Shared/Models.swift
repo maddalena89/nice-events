@@ -59,8 +59,9 @@ struct Event: Codable, Identifiable, Hashable {
 
     /// When it starts this evening (18:00 or later); nil if it doesn't, or if
     /// the listing gives no time.
-    var tonightTime: String? {
-        let t = Day.today
+    var tonightTime: String? { eveningTime(on: Day.today) }
+
+    func eveningTime(on t: String) -> String? {
         guard start <= t, lastDay >= t, next(from: t).day == t else { return nil }
         if showDaysUnknown { return nil }
         let times = showtimes?[t] ?? [time].compactMap { $0 }

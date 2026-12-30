@@ -20,6 +20,18 @@
 	<array>
 		<string>com.whatsonnice.refresh</string>
 	</array>
+	<!-- Taps on the widgets: whatsonnice://event?id=... -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.whatsonnice.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>whatsonnice</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
