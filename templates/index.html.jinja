@@ -1996,9 +1996,25 @@ function renderExhibs(items){
 // Nor the kind of apostrophe: a phone types ’ and a laptop types ', and the
 // listings use both ("L’Alphabet", "L'Alphabet"). Either finds either.
 const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’‘`´]/g,"'").toLowerCase();
+// Folded, then every run of punctuation becomes ONE space and the whole string
+// is wrapped in spaces. That shape makes " "+word a word-START test with no
+// regex per event: "theatr" still finds "théâtre" and "brocante" still finds
+// "Brocantes & fêtes", but "bar" stops finding baroque (14), Casino Barrière
+// (13) and cabaret (12) — "bar" returned 91 listings with the word in only 27.
+// The spaces also retire the hyphen, which nobody types: "villefranche sur mer"
+// found 0 of the 8 Villefranche events, "saint jean" 2 of 34.
+const words = s => " " + fold(s).replace(/[^a-z0-9]+/g," ").trim() + " ";
 // What a search looks through, folded once per event rather than on every key.
-const hay = e => e._hay || (e._hay = fold(
+const hay = e => e._hay || (e._hay = words(
   `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`));
+// The query is a LIST of words, all of which must appear — which is what the app
+// has done all along (ios/WhatsOnNice/EventStore.swift, matches()). As one
+// contiguous string the site lost "tango nice" (4 hits of 106), "concert nice"
+// (1 of 196), "théâtre antibes" (0 of 44). Splitting on punctuation is also what
+// fixes "bar...", which returned 0 where "bar" returns 70.
+const qwords = s => fold(s).replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(Boolean);
+const hits = (h, t) => h.includes(" " + t);        // t begins a word in h
+const matchQ = (e, qs) => { const h = hay(e); return qs.every(t => hits(h, t)); };
 
 // Time of day. An event with no time given cannot be promised for the evening,
 // so it drops out once a time is chosen; a run with no set time (an exhibition)
@@ -2017,7 +2033,10 @@ function inTod(e, tod){
 }
 
 function render(){
-  const q=fold($("q").value.trim()), when=$("when").value;
+  const typed=$("q").value.trim(), qw=qwords(typed), when=$("when").value;
+  // A query of nothing but punctuation is not a search. Everything below reads
+  // `q` as a flag only — nothing calls .includes on it any more.
+  const q = qw.length ? typed : "";
   // A typed search looks EVERYWHERE: every town, every date from today on. The
   // page opens on Nice and the next 30 days, so a search scoped to those found
   // nothing for an event in Monaco next month, and read as "search is broken"
@@ -2048,10 +2067,14 @@ function render(){
 
   // Everything but the "who for" choice first, so each of its three options can
   // say how many events it would leave given what is already ticked.
-  const wide=EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
+  // One predicate, because the spelling correction below runs the same filter a
+  // second time on the corrected words, and a copied-out filter is exactly where
+  // one of the other conditions gets forgotten.
+  const pick = qs => EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
     (showOnline||!e.online)&&
     (!freeOnly||e.free)&&inTod(e,tod)&&
-    (!q||hay(e).includes(q)));
+    (!qs.length||matchQ(e,qs)));
+  let wide = pick(qw);
   const base=audSel.size ? wide.filter(audOk) : wide;
   document.querySelectorAll("[data-aud]").forEach(el=>{
     const k=el.dataset.aud;
@@ -2892,7 +2915,7 @@ function buildVenues(){
   VENUES = [...by.values()].map(v => {
     v.name = [...v.names.entries()].sort((a,b) => b[1]-a[1])[0][0];
     v.name = v.name.charAt(0).toUpperCase() + v.name.slice(1);
-    v.hay = fold([v.name, v.town, ...v.names.keys()].join(" "));
+    v.hay = words([v.name, v.town, ...v.names.keys()].join(" "));
     // Filed under its own name, not under "The": La Zonmé sits with the Z's.
     v.sort = fold(v.name).replace(/^(le |la |les |l['’] ?)/, "");
     v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));
@@ -2901,9 +2924,9 @@ function buildVenues(){
 }
 function renderVenues(){
   if(!VENUES) buildVenues();
-  const q = fold($("q").value.trim());
+  const qw = qwords($("q").value.trim()), q = qw.length;
   const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free) && audOk(e);
-  const list = VENUES.filter(v => (q ? v.hay.includes(q) : !townSel.size || townSel.has(v.town)))
+  const list = VENUES.filter(v => (q ? qw.every(t => hits(v.hay, t)) : !townSel.size || townSel.has(v.town)))
     .map(v => ({v, evs: v.events.filter(pick)})).filter(x => x.evs.length);
   list.sort((a,b) => vnSort === "az" ? a.v.sort.localeCompare(b.v.sort, "fr") : b.evs.length - a.evs.length || a.v.sort.localeCompare(b.v.sort, "fr"));
   const place = q ? "" : townSel.size === 1 ? ` in ${[...townSel][0]}` : townSel.size ? ` in ${townSel.size} towns` : "";
