@@ -12,12 +12,19 @@
      a soft, friendly 404. -->
 <script>
 (function () {
-  var dir = location.pathname.replace(/[^/]*$/, "");   // directory (root or project path)
-  var slug = location.pathname.slice(dir.length);       // the bit after it
+  // A missing address that ends in a slash (whatsonnice.com/jasmine/) used to be
+  // sent to itself: no last segment, so the "directory" was the whole path, and
+  // the page reloaded for ever, dozens of times a second. Drop the slash first,
+  // so the last word is the slug either way.
+  var path = location.pathname.replace(/\/+$/, "");
+  var dir = path.replace(/[^/]*$/, "");                 // directory (root or project path)
+  var slug = path.slice(dir.length);                    // the bit after it
   var extra = location.search ? "&" + location.search.slice(1) : "";
   var target = slug
     ? dir + "?e=" + encodeURIComponent(decodeURIComponent(slug)) + extra + location.hash
-    : dir;
+    : "/";
+  // Belt and braces: never send a missing address to itself.
+  if (target === location.pathname + location.search + location.hash) target = "/";
   location.replace(target);
 })();
 </script>

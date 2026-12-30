@@ -46,3 +46,15 @@ def test_site_history_is_a_page_and_names_nobody(tmp_path):
 def test_site_history_stays_out_of_the_sitemap(tmp_path):
     sitemap = (_build(tmp_path) / "sitemap.xml").read_text(encoding="utf-8")
     assert "sitehistory" not in sitemap
+
+
+def test_not_found_page_never_sends_an_address_to_itself():
+    """whatsonnice.com/sitehistory/ was opened before its page had been built.
+    404.html read the last path segment as the slug; an address ending in a
+    slash has none, so it redirected to the same missing address and the page
+    reloaded 179 times in five seconds. The slash is dropped first now, and a
+    redirect to the address already showing goes to the home page instead."""
+    script = (STATIC / "404.html").read_text(encoding="utf-8")
+    assert 'location.pathname.replace(/\\/+$/, "")' in script
+    assert "target === location.pathname + location.search + location.hash" in script
+    assert ': dir;' not in script
