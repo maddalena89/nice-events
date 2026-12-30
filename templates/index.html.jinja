@@ -326,6 +326,12 @@ button{font:inherit;font-size:0.6875rem;letter-spacing:.1em;text-transform:upper
 button:hover{background:var(--ink);color:var(--paper)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .tally{font-size:0.6875rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.qtip{font-size:0.8125rem;color:var(--muted);margin:-4px 0 14px}
+.qtip b{color:var(--ink);font-weight:600}
+.qtip button{border:0;background:none;padding:0 1px;min-height:0;font:inherit;
+  letter-spacing:normal;text-transform:none;color:var(--accent-text);
+  text-decoration:underline;text-underline-offset:3px}
+.qtip button:hover{background:none;color:var(--ink)}
 .daymark{display:flex;align-items:baseline;gap:14px;margin:34px 0 0;padding-bottom:7px;border-bottom:2px solid var(--ink);
   font-size:1rem;font-weight:400}   /* an <h2> now; the b inside still sets the display size */
 .daymark b{font-size:1.375rem;font-weight:800;letter-spacing:-.02em}
@@ -729,8 +735,15 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     and it is the only thing that says how many events a filter left. */
  .tally{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
    clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
- .bar.searching ~ .tally{position:static;width:auto;height:auto;margin:0 0 4px;
+ /* ~ .tally could never match: #tally is inside .viewrow, and .viewrow is the
+    sibling of .bar — so on a phone the count has been invisible the whole time,
+    and a spelling correction would land with no count beside it. */
+ .bar.searching ~ .viewrow .tally{position:static;width:auto;height:auto;margin:0 0 4px;
    overflow:visible;clip:auto;clip-path:none;white-space:normal}
+ .qtip{margin:-2px 0 10px;font-size:0.75rem}
+ /* The touch target grows upwards, not sideways: horizontal padding on an
+    inline button pushes the comma after it away from the word. */
+ .qtip button{padding:9px 1px}
  #onnow{display:flex}
  #onnow:disabled{opacity:.45;cursor:default}
  #exhibs{display:none}
@@ -1174,6 +1187,23 @@ body.view-map::after{display:none}
   </button>
 </div>
 
+{#- Example searches. Words, not a rotating placeholder: #q has no visible
+    label, so its placeholder is its only visible text and must not move about
+    under someone's eyes. Buttons, so nobody has to type "bibliothèque" with its
+    accents. The words come from search_tips() at build time and only ship if
+    they clear a floor against the real feed — "yoga", "vin", "kizomba" and
+    "surf" all read like fine suggestions and all return nothing. Server-
+    rendered on purpose: a crawler reads it on the first pass, and scoring words
+    in the browser would cost a pass over 2000 events before the feed paints.
+    OUTSIDE .bar: a new flex child there jumps ahead of #q on a phone and forces
+    the desktop bar onto two rows. #}
+{% if search_tips %}<p class="qtip" id="qtip">Try{% for w in search_tips %}{% if not loop.first %}{{ " or" if loop.last else "," }}{% endif %}
+  <button type="button">{{ w }}</button>{% endfor %}.</p>{% endif %}
+{#- Where a spelling correction speaks. Its own element rather than rewriting
+    #qtip, whose words are server-rendered. aria-hidden on the sentence, because
+    the same words go into #tally, which is role="status" — two live regions
+    would announce every keystroke twice. The button keeps its own label. #}
+<p class="qtip" id="qfix" hidden></p>
 <div class="cats" id="cats"></div>
 <div class="viewrow">
   <div class="viewswitch" role="group" aria-label="How to look at the events">
@@ -2004,16 +2034,89 @@ const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’‘`´]
 // The spaces also retire the hyphen, which nobody types: "villefranche sur mer"
 // found 0 of the 8 Villefranche events, "saint jean" 2 of 34.
 const words = s => " " + fold(s).replace(/[^a-z0-9]+/g," ").trim() + " ";
+// ---------- what KIND of place it is ----------
+// "Some people will search for bar and we show them the venues that are bars,
+// the events that are in bars." Nothing in the data says what kind of place a
+// venue is, so it is read off the venue NAME: the words a room puts in its own
+// name are the only honest evidence there is.
+// Matched WHOLE-WORD on the NAME, never on the title or the note. A title scan
+// filed "Kant's Cave" and a "Café parents" morning under bars; "cafe" is left
+// out of the bar names for the same reason, because "Café-Théâtre Le
+// Bouff'Scène" is a theatre.
+//   ask     what a person types. The corrector further down runs against THIS
+//           list and nothing else.
+//   name    words matched whole-word against the venue name.
+//   tag     a category KEY, matched exactly — never its display name as text,
+//           or "club" sweeps in the whole "Clubs & other" category, blood
+//           drives and scrabble afternoons included.
+//   venues  venueKey() fragments, by hand, for rooms whose name says nothing.
+//           117 venue groups carrying 441 events never declare a type; these
+//           twenty cover most of those events and the long tail pays nothing.
+const venueKey = v => fold(v).replace(/[^a-z0-9]+/g, " ").replace(/\b(le|la|les|l|de|du|des|d|salle|saint|st|sainte|ste)\b/g, " ").replace(/\s+/g, " ").trim();
+const KINDS = {
+  bar:        {ask:"bar bars pub pubs brasserie taverne bistrot apero aperitif cocktail cocktails biere beer drinks boire verre guinguette",
+               name:"bar bars pub pubs brasserie brasseries taverne bistrot bistro guinguette cave caves",
+               venues:"zonme|casita|chapa|distilleries ideales|quartier poulpe|folies edmonde|fourmiliere|fourmilliere|bateleur|one coffee shop"},
+  theatre:    {ask:"theatre theatres theater theaters piece play plays spectacle", name:"theatre theatres theater", tag:"scene", venues:"anthea|stella|dix huit"},
+  museum:     {ask:"museum museums musee musees", name:"musee musees museum pinacotheque"},
+  gallery:    {ask:"gallery galleries galerie galeries vernissage", name:"galerie galeries gallery artotheque", venues:"109"},
+  library:    {ask:"library libraries bibliotheque bibliotheques mediatheque mediatheques books livres",
+               name:"bibliotheque bibliotheques mediatheque mediatheques library ludotheque animatheque"},
+  cinema:     {ask:"cinema cinemas cine film films movie movies", name:"cinema cinemas cinematheque multiplexe"},
+  church:     {ask:"church churches eglise eglises cathedral cathedrale chapel chapelle basilique",
+               name:"eglise eglises church cathedrale basilique chapelle chapelles abbaye monastere cloitre synagogue"},
+  castle:     {ask:"castle castles chateau chateaux citadelle fort", name:"chateau chateaux castle citadelle forteresse donjon"},
+  garden:     {ask:"garden gardens park parks jardin jardins parc parcs square",
+               name:"jardin jardins garden gardens parc parcs park square squares arboretum roseraie"},
+  beach:      {ask:"beach beaches plage plages seaside", name:"plage plages beach beaches"},
+  market:     {ask:"market markets marche marches brocante brocantes puces foire flea", name:"marche marches market halle halles", tag:"marche"},
+  casino:     {ask:"casino casinos", name:"casino casinos"},
+  harbour:    {ask:"port ports harbour harbor marina quay", name:"port ports marina capitainerie"},
+  stadium:    {ask:"stadium stade gymnase piscine patinoire sport sports match matches",
+               name:"stade stadium gymnase piscine patinoire boulodrome hippodrome", tag:"sport", venues:"allianz riviera|front neige|palestre"},
+  club:       {ask:"club clubs clubbing nightclub nightlife boite discotheque dj techno house electro",
+               name:"club clubs discotheque dancing", venues:"109|frigo 16|stockfish|chapa"},
+  comedy:     {ask:"comedy comedian humour humoriste comedie standup impro cabaret", name:"comedy", venues:"dix huit|stockfish"},
+  opera:      {ask:"opera operas operette lyrique", name:"opera", venues:"diacosmie"},
+  concerthall:{ask:"concert concerts gig gigs auditorium conservatoire philharmonie",
+               name:"auditorium philharmonie conservatoire zenith arena nikaia palestre", tag:"concert"},
+};
+// Split once at load: the literal above stays readable, the matcher gets arrays.
+// "|" for venues because two of the fragments are two words.
+for(const k in KINDS){ const c=KINDS[k];
+  c.name=(c.name||"").split(" ").filter(Boolean);
+  c.ask=(c.ask||"").split(" ").filter(Boolean);
+  c.tag=(c.tag||"").split(" ").filter(Boolean);
+  c.venues=(c.venues||"").split("|").filter(Boolean); }
+const KINDASK = {};                 // a typed word -> the kind it names
+for(const k in KINDS) for(const a of KINDS[k].ask) if(!(a in KINDASK)) KINDASK[a]=k;
+// Appended to a haystack as markers — "~bar" — so an ordinary search cannot hit
+// them by accident: " bar" is not inside " ~bar ".
+function kindMarks(venue, tags){
+  const n = words(venue||""), k = venueKey(venue||""), out = [];
+  for(const key in KINDS){ const c = KINDS[key];
+    if(c.name.some(w => n.includes(" "+w+" ")) ||
+       (tags && c.tag.some(t => tags.includes(t))) ||
+       (k && c.venues.some(h => k.includes(h)))) out.push("~"+key); }
+  return out.length ? out.join(" ") + " " : "";
+}
+
 // What a search looks through, folded once per event rather than on every key.
 const hay = e => e._hay || (e._hay = words(
-  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`));
+  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
+  + kindMarks(e.venue, tagsOf(e)));
 // The query is a LIST of words, all of which must appear — which is what the app
 // has done all along (ios/WhatsOnNice/EventStore.swift, matches()). As one
 // contiguous string the site lost "tango nice" (4 hits of 106), "concert nice"
 // (1 of 196), "théâtre antibes" (0 of 44). Splitting on punctuation is also what
 // fixes "bar...", which returned 0 where "bar" returns 70.
 const qwords = s => fold(s).replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(Boolean);
-const hits = (h, t) => h.includes(" " + t);        // t begins a word in h
+// A typed word that NAMES a kind matches the kind, or itself as a whole word —
+// not as the start of one. That is the difference between a search for "bar"
+// returning bars and returning Casino Barrière, Malongo Atelier Barista and
+// everything baroque. Ordinary words keep the word-START rule, so "theatr" works.
+const hits = (h, t) => { const k = KINDASK[t];
+  return k ? (h.includes(" ~"+k+" ") || h.includes(" "+t+" ")) : h.includes(" "+t); };
 const matchQ = (e, qs) => { const h = hay(e); return qs.every(t => hits(h, t)); };
 
 // Time of day. An event with no time given cannot be promised for the evening,
@@ -2042,6 +2145,10 @@ function render(){
   // nothing for an event in Monaco next month, and read as "search is broken"
   // (Salon Prive MC, 18 Sep 2026). The ignored controls are dimmed meanwhile.
   $("bar").classList.toggle("searching", !!q);
+  // Gone the moment there is something else to read: a query, a category that
+  // would narrow what the word finds, or the Venues tab, where most of the
+  // suggested words match a handful of places rather than a page of events.
+  if($("qtip")) $("qtip").hidden = !!q || active.size > 0 || view === "venues";
   $("day").hidden = when!=="pick";
   // Online events are off unless asked for. This site is about being somewhere;
   // a Zoom call that surfaced under "near Nice" is noise until someone opts in.
@@ -2409,6 +2516,16 @@ document.querySelector(".slim-mark").onclick = e => { e.preventDefault(); scroll
 $("slim-add").onclick = () => $("addbtn").click();
 
 $("q").oninput=render; $("day").onchange=render;
+// Tapping a suggested word searches it. Clears the category chips first, for the
+// same reason the band does: "tango" under Concerts is two events, and a
+// suggestion that lands on an almost-empty page teaches the wrong lesson.
+$("qtip")?.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if(!b) return;
+  active.clear(); syncCats();
+  $("q").value = b.textContent.trim();
+  render();              // which hides this line, so nothing is left focused
+  // No .focus(): on a phone the keyboard would cover the results it just found.
+});
 $("when").onchange=()=>{
   // Open the calendar straight away, so "Pick a date…" is one step, not two.
   if($("when").value==="pick"){
@@ -2897,7 +3014,7 @@ const VENUE_ALIAS = {
 };
 // What some sources put in the venue field that is not a place.
 const NOT_VENUE = /^(agenda tango|ilovenice|swingin'?nice|restaurant of the week|centre-ville|vieux nice|gymnase$)/;
-const venueKey = v => fold(v).replace(/[^a-z0-9]+/g, " ").replace(/\b(le|la|les|l|de|du|des|d|salle|saint|st|sainte|ste)\b/g, " ").replace(/\s+/g, " ").trim();
+// venueKey moved up beside KINDS: kindMarks() needs it during the first render.
 let VENUES = null, vnSort = "az", vnOpen = null;
 function buildVenues(){
   const by = new Map();
@@ -2915,7 +3032,8 @@ function buildVenues(){
   VENUES = [...by.values()].map(v => {
     v.name = [...v.names.entries()].sort((a,b) => b[1]-a[1])[0][0];
     v.name = v.name.charAt(0).toUpperCase() + v.name.slice(1);
-    v.hay = words([v.name, v.town, ...v.names.keys()].join(" "));
+    v.hay = words([v.name, v.town, ...v.names.keys()].join(" ")) +
+            [...v.names.keys()].map(n => kindMarks(n, null)).join("");
     // Filed under its own name, not under "The": La Zonmé sits with the Z's.
     v.sort = fold(v.name).replace(/^(le |la |les |l['’] ?)/, "");
     v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));

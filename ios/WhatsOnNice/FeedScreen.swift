@@ -116,15 +116,6 @@ struct FeedScreen: View {
                 if running > 0 {
                     Button { showRunning = true } label: { Text("Running now \(running)") }
                 }
-                // Adding an event was reachable from exactly one place in the
-                // whole app: a row under the More tab. It is the one thing here
-                // that nobody else offers, so it belongs on the screen people
-                // actually open. Carries the current town and day with it.
-                Button { store.openAdd(town: store.soleTown, day: store.soleDay) } label: {
-                    Image(systemName: "plus").font(Theme.font(17, .bold))
-                }
-                .buttonStyle(BoxButtonStyle(filled: true))
-                .accessibilityLabel("Add an event")
             }
             .buttonStyle(BoxButtonStyle())
         }

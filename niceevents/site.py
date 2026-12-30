@@ -1599,6 +1599,62 @@ def _first_slot(e: dict, frm: str, to: str) -> Optional[str]:
     return None
 
 
+#: Words offered under the search box. FAMILIES, not a ranking: the three shown
+#: teach three different things the box can do — a word that is inside the
+#: listings, a kind of place, and whatever the month is full of. The first word
+#: in a family that clears the floor wins, so the line moves through the year on
+#: its own (noël in December, exposition and brocante in January, carnaval from
+#: late January, théâtre into spring) with nobody editing it.
+_SEARCH_TIP_FAMILIES = (
+    ("tango", "milonga", "swing"),
+    ("bibliothèque", "musée", "théâtre", "médiathèque", "galerie"),
+    ("noël", "carnaval", "brocante", "exposition", "atelier", "cinéma"),
+)
+_TIP_MIN_TOTAL = 20   # never offer a word that opens a thin page
+_TIP_MIN_SOON = 15    # ... or one whose events are all months away
+_TIP_SOON_DAYS = 30
+
+
+def _tip_fold(s: str) -> str:
+    """The page's own fold(), in Python. Must stay the same fields as hay()."""
+    s = "".join(c for c in unicodedata.normalize("NFD", s or "")
+                if unicodedata.category(c) != "Mn")
+    return re.sub(r"[^a-z0-9]+", " ", s.lower())
+
+
+def search_tips(events: list[dict], today: Optional[date] = None) -> list[str]:
+    """The example words under the search box, checked against the real feed.
+
+    Checked, not asserted. "yoga", "vin", "kizomba", "pilates" and "surf" all
+    read like fine suggestions and all return nothing; "noël" returns twenty in
+    December and none on 1 February. A word that misses the floor is left out
+    rather than shipped pointing at an empty page — a suggestion that opens
+    nothing is worse than no suggestion.
+    """
+    today = today or date.today()
+    iso = today.isoformat()
+    soon = (today + timedelta(days=_TIP_SOON_DAYS)).isoformat()
+    hay: list[tuple[str, str]] = []
+    for e in events:
+        if e.get("online") or (e.get("end") or e.get("start") or "") < iso:
+            continue
+        tags = e.get("tags") or [e.get("category")]
+        hay.append((" " + " ".join(_tip_fold(x) for x in (
+            e.get("title"), e.get("town"), e.get("venue"), e.get("note"),
+            " ".join(DISPLAY_CATEGORIES.get(t, t or "") for t in tags))),
+            e.get("start") or ""))
+    out: list[str] = []
+    for family in _SEARCH_TIP_FAMILIES:
+        for word in family:
+            w = " " + _tip_fold(word).strip()
+            starts = [st for h, st in hay if w in h]
+            if (len(starts) >= _TIP_MIN_TOTAL
+                    and sum(1 for st in starts if st <= soon) >= _TIP_MIN_SOON):
+                out.append(word)
+                break
+    return out
+
+
 def _seed_feed(events: list[dict]) -> list[dict]:
     """The next week of listings, as real HTML in the page rather than a promise
     that JavaScript will fetch some.
@@ -2001,6 +2057,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         cat_links=cat_links,
         week_count=week_count,
         seed_feed=_seed_feed(events),
+        search_tips=search_tips(events),
         og_image=f"{base}/og.png" if base else "",
         cf_analytics_token=os.environ.get("CF_ANALYTICS_TOKEN", ""),
         poster_ai_url=poster_ai_url,
