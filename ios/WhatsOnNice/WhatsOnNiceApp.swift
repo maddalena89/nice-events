@@ -100,6 +100,9 @@ struct RootView: View {
             MapScreen()
                 .tabItem { Label("Map", systemImage: "map") }
                 .tag(EventStore.Tab.map)
+            VenuesScreen()
+                .tabItem { Label("Venues", systemImage: "building.2") }
+                .tag(EventStore.Tab.venues)
             SavedScreen()
                 .tabItem { Label("Saved", systemImage: "heart") }
                 .tag(EventStore.Tab.saved)
@@ -146,6 +149,7 @@ enum ScreenshotMode {
         case "maptonight": store.dateFilter = .tonight; store.tab = .map
         case "mapempty": store.dateFilter = .tonight; store.category = "business"; store.tab = .map
         case "saved": store.tab = .saved
+        case "venues": store.tab = .venues
         case "more": store.tab = .more
         case "add": store.tab = .more; store.showAdd = true
         case "weekend": store.dateFilter = .weekend

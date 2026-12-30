@@ -292,12 +292,17 @@ struct EventRow: View {
     var day: String? = nil
     /// Replaces the date when the event started long ago ("Running").
     var when: String? = nil
+    /// Off on a venue page and under "Coming up at …", where every row is at
+    /// the same place and the line would only repeat the heading.
+    var showVenue = true
 
     private var time: String? { day.map { store.time(of: event, on: $0) } ?? event.time }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(when ?? (showDate ? Day.label(event.start) : (time ?? "—")))
+            // labelYear, not label: a venue's programme runs years out, and
+            // "Sat 12 Feb" with no year is a wrong answer on a 2028 date.
+            Text(when ?? (showDate ? Day.labelYear(event.start) : (time ?? "—")))
                 .font(Theme.font(15, .bold, relativeTo: .subheadline))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -322,10 +327,12 @@ struct EventRow: View {
                         .foregroundStyle(Theme.ink)
                         .multilineTextAlignment(.leading)
                 }
-                Text([event.venue, event.town].compactMap { $0 }.joined(separator: " · "))
-                    .font(Theme.font(14, relativeTo: .subheadline))
-                    .foregroundStyle(Theme.softInk)
-                    .lineLimit(2)
+                if showVenue {
+                    Text([event.venue, event.town].compactMap { $0 }.joined(separator: " · "))
+                        .font(Theme.font(14, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.softInk)
+                        .lineLimit(2)
+                }
                 HStack(spacing: 8) {
                     // Every category the event is filed under (primary first), so a
                     // dance class listed under Workshops says why it is there.

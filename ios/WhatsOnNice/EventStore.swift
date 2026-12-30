@@ -53,6 +53,8 @@ final class EventStore {
     private(set) var isLoading = false
     private(set) var loadError: String?
     private var searchKeys: [String: String] = [:]
+    /// Places with a programme, grouped on the `venueKey` the feed ships.
+    private(set) var venueIndex = VenueIndex.empty
     /// Towns with anything on in the next 30 days; the town reel only stops on these.
     private(set) var busyTowns: Set<String> = []
     /// Forecast mark per day ("sun", "rain"…) for the day headings.
@@ -64,6 +66,14 @@ final class EventStore {
     var category: String? = nil
     var freeOnly = false
     var query = ""
+
+    // Venues has its own search and sort: the feed's query searches listings,
+    // and typing a place name there is not the same question.
+    var venueSort: VenueSort = .count
+    var venueQuery = ""
+    /// Set by an event card asking for that place's programme; the screen reads
+    /// it once and clears it.
+    var openVenue: String?
 
     /// "Add an event" sheet, opened from wherever the + lives.
     var showAdd = false
@@ -99,7 +109,7 @@ final class EventStore {
     var showWelcome = false
 
     // Navigation, so any screen can send you back to the list.
-    enum Tab: Hashable { case feed, map, saved, more }
+    enum Tab: Hashable { case feed, map, venues, saved, more }
     var tab: Tab = .feed
     var feedPath: [Event] = []
     /// Bumped to ask every open sheet to close.
@@ -116,6 +126,61 @@ final class EventStore {
         feedPath = []
         closeSheets += 1
         tab = .feed
+    }
+
+    // MARK: venues
+
+    var isSearchingVenues: Bool {
+        !venueQuery.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The date chips deliberately do not apply here: a third of the places
+    /// have nothing inside the next thirty days, and the question this view
+    /// answers is "what is the programme at X", any date. The category chips
+    /// and Free do apply, and a place left with nothing drops out rather than
+    /// showing a zero. Search reaches past the chosen towns, as on the site —
+    /// someone typing a name by hand means that place wherever it is.
+    var venueList: [Venue] {
+        let words = isSearchingVenues
+            ? VenueIndex.fold(venueQuery).split(separator: " ").map(String.init) : []
+        let list = venueIndex.venues.compactMap { v -> Venue? in
+            if words.isEmpty {
+                guard towns.isEmpty || towns.contains(v.town) else { return nil }
+            } else {
+                guard words.allSatisfy({ v.search.contains($0) }) else { return nil }
+            }
+            let kept = v.events.filter { e in
+                if let c = category, !e.tags.contains(c) { return false }
+                if freeOnly, e.free != true { return false }
+                return true
+            }
+            guard !kept.isEmpty else { return nil }
+            return Venue(id: v.id, name: v.name, town: v.town, sortKey: v.sortKey,
+                         search: v.search, events: kept)
+        }
+        guard venueSort == .count else { return list }   // already A–Z from the build
+        return list.sorted {
+            $0.events.count != $1.events.count ? $0.events.count > $1.events.count
+                : $0.sortKey.compare($1.sortKey, locale: Locale(identifier: "fr_FR")) == .orderedAscending
+        }
+    }
+
+    /// The site's own sentence, word for word.
+    var venueNote: String {
+        let n = venueList.count
+        let place = isSearchingVenues ? ""
+            : towns.count == 1 ? " in \(towns.first!)"
+            : towns.isEmpty ? "" : " in \(towns.count) towns"
+        return "\(n) venue\(n == 1 ? "" : "s")\(place) with something coming up, any date."
+    }
+
+    /// From an event card: open that place's programme.
+    func showVenue(_ id: String) {
+        venueQuery = ""
+        if let v = venueIndex.venue(id: id), !towns.isEmpty { towns = [v.town] }
+        openVenue = id
+        closeSheets += 1
+        tab = .venues
     }
 
     /// A tap on a widget. Widgets always show the home town, so the list does too.
@@ -203,6 +268,7 @@ final class EventStore {
         events = feed.events
         generated = ISO8601DateFormatter().date(from: feed.generated)
         searchKeys = Dictionary(feed.events.map { ($0.id, $0.searchText) }, uniquingKeysWith: { a, _ in a })
+        venueIndex = VenueIndex(feed)
         let t = Day.today, horizon = Day.offset(30)
         busyTowns = Set(feed.events.filter { $0.lastDay >= t && $0.start <= horizon }.map(\.town))
         if let slug = pendingSlug { open(slug: slug) }

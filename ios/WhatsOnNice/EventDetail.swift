@@ -68,6 +68,7 @@ struct EventDetail: View {
                         .font(Theme.font(13, relativeTo: .footnote))
                         .foregroundStyle(Theme.muted)
                 }
+                comingUp
             }
             .padding(16)
         }
@@ -81,6 +82,40 @@ struct EventDetail: View {
         }
         .sheet(isPresented: $addingToCalendar) {
             CalendarEditor(event: event).ignoresSafeArea()
+        }
+    }
+
+    /// The venue is the question a card raises and does not answer: you read
+    /// "Théâtre Francis-Gag" and want to know what else is on there. The site
+    /// answered it for the same day only, which for most places is nothing.
+    @ViewBuilder
+    private var comingUp: some View {
+        if let more = store.venueIndex.comingUp(after: event) {
+            VStack(alignment: .leading, spacing: 0) {
+                Kicker(text: "Coming up at \(more.venue.name)", color: Theme.ink)
+                    .lineLimit(2)
+                    .padding(.bottom, 7)
+                    .accessibilityAddTraits(.isHeader)
+                Rectangle().fill(Theme.ink).frame(height: 1.5)
+                ForEach(more.rows) { other in
+                    NavigationLink(value: other) {
+                        EventRow(event: other, showDate: true, showVenue: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+                // The Palais Nikaïa has sixty-nine of these, so six of them
+                // must not look like all of them.
+                if more.total > more.rows.count {
+                    Button("All \(more.total) at \(more.venue.name)") {
+                        store.showVenue(more.venue.id)
+                    }
+                    .font(Theme.font(13, .bold, relativeTo: .footnote))
+                    .foregroundStyle(Theme.accentText)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 10)
         }
     }
 

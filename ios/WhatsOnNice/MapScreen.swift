@@ -156,7 +156,14 @@ struct MapScreen: View {
             }
             .sheet(item: $opened, onDismiss: { selected = nil }) { spot in
                 NavigationStack {
-                    if spot.events.count == 1 { EventDetail(event: spot.first) } else { SpotList(spot: spot) }
+                    if spot.events.count == 1 {
+                        EventDetail(event: spot.first)
+                            // Without this the "Coming up at …" rows do nothing
+                            // when the card came from a map pin: this stack
+                            // declares no destination for Event, while SpotList
+                            // below declares its own.
+                            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+                    } else { SpotList(spot: spot) }
                 }
                     .presentationDetents([.medium, .large])
             }

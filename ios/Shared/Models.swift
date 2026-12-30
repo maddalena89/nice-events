@@ -26,6 +26,15 @@ struct Event: Codable, Identifiable, Hashable {
     var recurring: Bool?
     var dates: [String]?       // a stage run with explicit performance dates
     var showtimes: [String: [String]]?  // day -> times, when they differ by day
+    /// Which place this is, decided by niceevents/venues.py at build time:
+    /// "palaisnikaia|Nice". Four spellings of Palais Nikaïa used to make four
+    /// venues out of one hall. nil means the venue field holds an address, a
+    /// bus stop, "Online event" or the town's own name — and there is no venue
+    /// page. Absent from any feed built before 30 Dec 2026.
+    var venueKey: String?
+    /// The street, which venues.py lifts out of the venue name so a phone row
+    /// does not wrap. Without this the app shows less than the site does.
+    var address: String?
 
     var id: String { fingerprint }
 
@@ -97,7 +106,19 @@ struct Event: Codable, Identifiable, Hashable {
 struct Feed: Codable {
     let generated: String
     let count: Int
+    /// Absent from any feed cached before 30 Dec 2026, which is why
+    /// VenueIndex can still build a list without it.
+    var venues: [FeedVenue]?
     let events: [Event]
+}
+
+/// One row per place, as venues.py files it. The app does not work out which
+/// listings belong together; it reads the answer.
+struct FeedVenue: Codable, Hashable {
+    let key: String
+    let name: String
+    let town: String
+    let sort: String
 }
 
 /// Category keys as the scraper stores them, with the names the site shows.
@@ -213,6 +234,14 @@ enum Day {
         if s == offset(1) { return "Tomorrow" }
         guard let d = date(s) else { return s }
         return (useLong ? long : short).string(from: d)
+    }
+
+    /// `label` never says which year, which is fine in a list that stops at
+    /// thirty days and wrong on a venue page: the Palais Nikaïa programme runs
+    /// into 2028. Past about ten months out, say the year; nearer than that,
+    /// keep the rows quiet.
+    static func labelYear(_ s: String) -> String {
+        s > offset(300) ? "\(label(s)) \(s.prefix(4))" : label(s)
     }
 
     /// "Thu 18 Dec" and "Thu", always in Nice time: `Date.formatted` would use
