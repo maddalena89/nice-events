@@ -111,6 +111,17 @@ a{color:var(--accent-text)}
 /* Tip jar. A plain link, never their embedded widget: that widget is third-party
    script and cookies, and this page claims two lines up that the site tracks
    nobody. The claim is worth more than the convenience. */
+/* The submission call to action. It is a real button, filled in the accent, the
+   same colour as the add-event control on the page itself, because adding an
+   event is the thing this site does that the sources it reads cannot: they each
+   publish their own, and a Facebook group only reaches its own members. */
+.about-body button.about-cta{display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid var(--accent);background:var(--accent);color:#fff;padding:10px 15px;
+  font:inherit;font-weight:600;font-size:0.875rem;cursor:pointer;margin-top:4px;
+  letter-spacing:0;text-transform:none;text-decoration:none}
+.about-body button.about-cta:hover,.about-body button.about-cta:focus-visible{
+  background:var(--accent-deep);border-color:var(--accent-deep)}
+@media (max-width:560px){.about-body button.about-cta{width:100%}}
 /* Written as .about-body a.coffee, not .coffee: ".about-body a" sets the link
    colour and outranks a lone class, which painted the button accent-blue on the
    ink fill — about 2.4:1, and on an accessibility consultant's own site. */
@@ -1288,12 +1299,13 @@ body.view-map::after{display:none}
   <div class="dlg-head">
     <div>
       <h2 id="about-title">About</h2>
-      <p>Everything on in Nice and the Alpes-Maritimes, read and gathered every morning.</p>
+      <p>Everything on in Nice and the Alpes-Maritimes, and open to anyone with something to add.</p>
     </div>
     <button class="dlg-x" id="about-close" aria-label="Close">✕</button>
   </div>
   <div class="dlg-body about-body">
-    <p class="about-lede">Nothing here is hidden. It is only scattered, which works out the same.</p>
+    <p class="about-lede">Nothing here is hidden. It is only announced in places you
+       have to belong to, which works out the same.</p>
 
     <div class="about-figs">
       <div><b>{{ stats.total }}</b><span>Events listed</span></div>
@@ -1302,12 +1314,24 @@ body.view-map::after{display:none}
     </div>
 
     <div class="about-sec">
-      <h3>What this is</h3>
+      <h3>Anyone can add an event</h3>
+      <p>This is the part that matters. A concert in somebody's courtyard, a reading
+         above a bar, a class that fills by word of mouth &mdash; these get announced in a
+         Facebook group, and a Facebook group only reaches the people already in it.
+         Put it here instead and it reaches everyone. No account, no membership, no
+         fee, and you do not have to know the right people first.</p>
+      <p>Someone reads every addition before it goes up, because a calendar nobody
+         checks is just a noticeboard. Walk past a poster and you can photograph it:
+         the details get filled in for you.</p>
+      <p><button type="button" class="about-cta" id="add-open2">Add your event</button></p>
+    </div>
+
+    <div class="about-sec">
+      <h3>And the rest</h3>
       <p>The tourist office lists its own events. So do the museums, the ticketing
-         platforms, the venues, and the caf&eacute; with a poster in the window. Each
-         lists only its own, and nobody reads all of them, so most of what happens in
-         Nice happens to the people who already knew. This site reads them every
-         morning. Knowing what is on should not depend on being in the right circle.</p>
+         platforms, the venues, and the caf&eacute; with a poster in the window. Each lists
+         only its own, and nobody reads all of them. This site reads them every
+         morning so that you do not have to.</p>
     </div>
 
     <div class="about-sec">
@@ -1317,15 +1341,6 @@ body.view-map::after{display:none}
          is wrong the fault is here and not with the venue, so
          <button type="button" class="linklike" id="bug-open2">say so</button>
          and it gets corrected.</p>
-    </div>
-
-    <div class="about-sec">
-      <h3>Add something</h3>
-      <p>Something missing?
-         <button type="button" class="linklike" id="add-open2">Put it in.</button>
-         It will not go up by itself &mdash; someone reads every addition first, because a
-         calendar nobody checks is just a noticeboard. Walk past a poster and you can
-         photograph it: the details get filled in for you.</p>
     </div>
 
     <div class="about-sec">
