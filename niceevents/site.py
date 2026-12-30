@@ -32,7 +32,8 @@ from .suppress import drop_suppressed
 from .noise import drop_noise
 from . import details, geocode
 from . import landing
-from .models import (DISPLAY_CATEGORIES, _title_key, classify, extra_categories, slugify,
+from .models import (DISPLAY_CATEGORIES, _title_key, category_from_type, classify,
+                     extra_categories, slugify,
                      weekly_weekdays)
 from .overrides import apply_override
 
@@ -589,6 +590,12 @@ def _tidy_text(t: str) -> str:
     from social sources, em/en dashes (never wanted), and runs of whitespace."""
     t = html.unescape(t or "")
     t = unicodedata.normalize("NFKC", t)
+    # NFKC expands "…" into three full stops, which is correct unicode and wrong
+    # here: our own shortening appends the single character, so a page ended up
+    # showing both marks for the same thing — a source that truncated its own
+    # text read "precious..." while the line under it read "première…". Fold any
+    # run of dots back to one character so there is a single ellipsis on the site.
+    t = re.sub(r"\.{2,}", "…", t)
     t = t.replace("**", "").replace("__", "")
     t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)   # [label](url) -> label
     t = re.sub(r"#{1,6}\s*", "", t)                   # ## heading markers
@@ -817,6 +824,109 @@ _CAT_LABELS = frozenset((
     "one-man-show cabaret jazz cine cinema film"
 ).split())
 
+# A French entertainment licence number, which several ticketing feeds paste in
+# front of the real description: "Caramba Spectacles L-D-21-3776/3777 · et
+# Horatio…", "AGAPÈ Lic.PLATESV-D-2022-006578 /D-2022-006585 · . Avec…".
+#
+# It is administrative paperwork, it means nothing to a reader, and it does
+# worse than take up room: the producer's name plus the number occupies the
+# whole first segment, so the description that follows begins mid-sentence —
+# the second example above renders as ". Avec On s'accroche…", opening on a
+# full stop. Strip the number and the bare producer name that carries it.
+# The separators are inconsistent even within one feed — "L-D-21-3776/3777",
+# "LR-22-011929", "L-R-21 8291", "L-R-1549", "Lic.PLATESV-D-2022-006578" — so
+# every dash and space here is optional, and the number groups are loose.
+# Anchored on the L/PLATESV prefix, which is what keeps it off ordinary text.
+_LICENCE = re.compile(
+    r"\(?\s*(?:lic\.?|licence)?\s*"
+    r"(?:PLATE?SV|L)\s*[-–]?\s*[RD]?\s*[-–]?\s*\d{1,4}(?:\s*[-–]\s*|\s+)\d{3,7}"
+    r"(?:\s*(?:/|&|et)\s*(?:L\s*[-–]?\s*)?[RD]?\s*[-–]?\s*\d{1,4}"
+    r"(?:\s*[-–]\s*|\s+)?\d{0,7})*\s*\)?",
+    re.I,
+)
+#: The short form, with one number group instead of two: "Art&Show L-R-1549",
+#: "ART&SHOW L-R-1549 et L-R-1551". Both dashes are required here, which is what
+#: keeps a four-digit year out of it.
+_LICENCE_SHORT = re.compile(
+    r"\b(?:lic\.?\s*)?(?:PLATE?SV|L)\s*[-–]\s*[RD]\s*[-–]\s*\d{4,7}"
+    r"(?:\s*(?:/|&|et)\s*(?:L\s*[-–]\s*)?[RD]?\s*[-–]?\s*\d{3,7})*",
+    re.I,
+)
+#: What a stripped licence leaves behind: "PRODUCTIONS (Lic." or a trailing
+#: conjunction where the second number used to be ("Art&Show … et").
+_LICENCE_SCRAP = re.compile(r"\(?\s*(?:lic\.?|licence)\s*\)?\s*$|\s+(?:et|&|and)\s*$", re.I)
+
+#: Words that only ever name a kind of event, never describe one.
+#:
+#: Several sources hand us their taxonomy where a description belongs, so 329 of
+#: the 1,982 descriptions on the feed are things like "Theatre", "Exhibition",
+#: "large market", "Concert Classical music", "Competitive sport Ball sports".
+#: Every one of those repeats the category chip sitting directly above it and
+#: tells a reader nothing — the single biggest reason the descriptions do not
+#: read as one set.
+#:
+#: Matched accent-stripped and lowercased. A note is dropped only when EVERY
+#: word in it is from this list, so "Jazz and blues" goes and "Jazz in the old
+#: town with Laurent Crémadeils" stays.
+_LABEL_WORDS = frozenset((
+    # kinds
+    "theatre spectacle concert conference exhibition exposition expo festival "
+    "atelier workshop stage masterclass visite visit tour guidee guided show "
+    "projection screening cinema cine film opera ballet cirque circus recital "
+    "lecture reading rencontre meeting animation competition competitive match "
+    "tournoi tournament marche market fair brocante foire fete festin salon "
+    "humour humor comedie comedy cabaret bal danse dance milonga procession defile "
+    "one wo man woman"
+    # qualifiers these sources bolt on
+    " classical classique contemporain contemporary modern traditional popular "
+    "visual graphic plastic arts art music musique musical sport sports ball "
+    "collectif team ski nautique water painting peinture sculpture photography "
+    "photographie dessin drawing gravure patrimoine heritage christmas noel "
+    "easter paques carnaval carnival jazz blues rock pop folk world electro "
+    "techno chanson song lyrique vocal instrumental orchestral chorale choir "
+    # the shapes brocabrac and explore_nca emit verbatim
+    " large small grand petit vide grenier flea street local regional national "
+    "puppet dj theme evenings singing comic snow surfing pedestrian ball water "
+    "winter summer skating climbing torchlight initiation discovery during event "
+    "alpine meadows grazing flowers plants light historic nocturne corso"
+).split())
+
+#: Filler that can sit between label words without making a sentence.
+_LABEL_GLUE = frozenset(
+    "and or et ou de du des la le les l d un une a an of in on the with et/ou".split())
+
+#: Longest note we will consider throwing away as a label. Most label-only notes
+#: are under 30 characters, but a few sources stack two or three of them —
+#: "initiation / discovery during an event Alpine meadows/grazing" is 61. The
+#: ceiling is slack, not a target: every word still has to be a label word, which
+#: is what stops a genuine one-line description being matched away by bad luck.
+_LABEL_MAX = 70
+
+
+#: A note that is nothing but a link. One scraper puts the event's own URL in
+#: the description field, which renders as a bare line of address under the
+#: title — the link is already on the card.
+_URL_ONLY = re.compile(r"^\s*(?:https?://|www\.)\S+\s*$", re.I)
+
+
+def _is_label_only(t: str) -> bool:
+    """True when the note says nothing the category chip has not already said."""
+    s = t.strip().strip(".")
+    if not s or len(s) > _LABEL_MAX:
+        return False
+    words = [w for w in re.split(r"[^\wÀ-ÿ]+", s) if w]
+    if not words:
+        return False
+    seen_label = False
+    for w in words:
+        f = _ascii_fold(w)
+        if f in _LABEL_WORDS:
+            seen_label = True
+        elif f not in _LABEL_GLUE:
+            return False
+    return seen_label
+
+
 # Free-entry vs paid, inferred from words when the scraper didn't set the flag.
 _FREE_POS = re.compile(r"(gratuit\w*|entr[ée]es?\s+libres?|acc[eè]s\s+libres?|free\s+entry)", re.I)
 _PRICE = re.compile(r"(\d+[\.,]?\d*\s*(€|euros?)|\btarif|\bpayant|prix\s*:\s*\d)", re.I)
@@ -838,29 +948,109 @@ def _note_full(note: str) -> str:
     m = _LABEL_LEAD.match(t)
     if m and _ascii_fold(m.group(1)) in _CAT_LABELS:
         t = t[m.end():].strip()
+    # Strip entertainment licence numbers before the segments are split, so a
+    # segment left holding nothing but the producer's name drops out below.
+    t = _LICENCE_SHORT.sub("", _LICENCE.sub("", t))
     # Drop any standalone time segment ("· 21h00 ·"): the start time is shown on
     # its own line, so a time repeated inside the note is just a duplicate.
     if "·" in t:
-        parts = [p.strip() for p in t.split("·")]
+        parts = [_LICENCE_SCRAP.sub("", p.strip(" .,;:")).strip() for p in t.split("·")]
         parts = [p for p in parts if p and not _BARE_TIME.match(p)]
         t = " · ".join(parts)
+    else:
+        t = _LICENCE_SCRAP.sub("", t).strip()
+    # A description must not open on punctuation. Cutting a licence number out
+    # of "AGAPÈ Lic.PLATESV-… · . Avec On s'accroche" leaves the sentence
+    # starting on a full stop; so does a source that segments its own text badly.
+    t = re.sub(r"^[\s.,;:·…·\-–—]+", "", t).strip()
+    # Last: a note that is only a link, or only the source's own taxonomy, is
+    # not a description.
+    if _URL_ONLY.match(t) or _is_label_only(t):
+        return ""
     return t
 
 
 def _shorten(t: str, limit: int = 150) -> str:
-    """A short, tidy description: end on a sentence if there's one, else on a word
-    boundary with an ellipsis. Never an em dash."""
+    """A short description that reads as finished.
+
+    The old version ended on a sentence when one fell inside the window and
+    otherwise cut at the nearest space and bolted on an ellipsis. On the live
+    feed that left 462 of 1,982 descriptions — 23% — trailing off: "qui signe sa
+    première…", "le phénomène…". 240 of them broke mid-phrase, and 38 cut inside
+    a bracket, one of them through a phone number: "(04 97 13 54 91 ou 04 89…".
+
+    So the order of preference is now:
+
+      1. End on a sentence. Unchanged, and still the best outcome.
+      2. Failing that, end on a CLAUSE — a comma, semicolon or colon — and stop
+         there with no ellipsis. "Un besoin de tout changer. De se reconstruire."
+         is a finished thought; "…pour s'éloigner d'un divorce et d'une…" is not.
+         A reader cannot tell a clause-trimmed description from a short one, and
+         that is the point: uniform.
+      3. Only when neither exists does it fall back to a word boundary and an
+         ellipsis, which is honest about having been cut.
+
+    Whichever branch runs, the result never ends inside a bracket: cutting a
+    parenthetical open is the one fault a reader is guaranteed to notice.
+    """
+    t = (t or "").strip()
     if len(t) <= limit:
         return t
+
     window = t[: limit + 1]
-    for p in (". ", "! ", "? ", "; "):
-        i = window.rfind(p)
-        if i >= 60:
-            return t[: i + 1].strip()
+    sentence = max(window.rfind(p) for p in (". ", "! ", "? ", "; "))
+    clause = max(window.rfind(c) for c in (", ", "; ", " : ", " — ", " – "))
+
+    # 1. a real sentence end, as late in the window as one exists
+    if sentence >= 60:
+        return _balanced(t[: sentence + 1].strip())
+
+    # 2. a clause end — stop cleanly, say nothing was lost
+    if clause >= 70:
+        return _balanced(t[:clause].rstrip(" ,;:·-–—"))
+
+    # 3. a shorter complete thought still beats a long cut one. "Un besoin de
+    #    tout changer. De se reconstruire." is 45 characters and finished; the
+    #    alternative was 150 characters ending "…d'une vie qui…". A reader
+    #    cannot tell a short description from a trimmed one, which is the whole
+    #    point, so take the early boundary rather than the ellipsis.
+    if sentence >= 40:
+        return _balanced(t[: sentence + 1].strip())
+    if clause >= 50:
+        return _balanced(t[:clause].rstrip(" ,;:·-–—"))
+
+    # 4. a word boundary, admitted with an ellipsis
     i = window.rfind(" ")
     if i < 40:
         i = limit
-    return t[:i].rstrip(" ,;:·-–—") + "…"
+    out = t[:i].rstrip(" ,;:·-–—")
+    # Drop a dangling fragment of the next word. A sentence with no clause break
+    # before the limit can leave an initial or a stray syllable hanging —
+    # "…un final grandiose dirigé par L…" was a conductor's name cut after its
+    # first letter, which reads like a typo rather than a shortened sentence.
+    out = re.sub(r"\s+\S{1,2}$", "", out) if re.search(r"\s\S{1,2}$", out) else out
+    return _balanced(out, ellipsis=True)
+
+
+def _balanced(t: str, ellipsis: bool = False) -> str:
+    """Make sure a shortened description does not end inside a bracket.
+
+    _tidy_text already closes what a source left open, but it runs BEFORE the
+    text is shortened, so the cut can reopen the problem it fixed. Prefer
+    dropping back to in front of the orphaned opener — a parenthetical cut in
+    half carries no information anyway — and only invent the closing bracket
+    when dropping back would leave almost nothing.
+    """
+    for open_c, close_c in _PAIRS:
+        missing = t.count(open_c) - t.count(close_c)
+        if missing <= 0:
+            continue
+        cut = t[: t.rfind(open_c)].rstrip(" ,;:·-–—")
+        t = cut if len(cut) >= 40 else t.rstrip(" ,;:·-–—") + close_c * missing
+    t = t.rstrip()
+    if ellipsis and t and t[-1] not in ".!?…":
+        t += "…"
+    return t
 
 
 def _card_slug(title: str) -> str:
@@ -921,8 +1111,26 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         guess = classify(d.get("title"), d.get("venue"))
         d["category"] = guess if guess != "autre" else "social"
     elif d.get("category") == "autre":
-        guess = classify(d.get("title"), d.get("venue"))
-        if guess != "autre":
+        # A row still in the catch-all: try the source's own type label before
+        # the title. Several feeds put that label in the note field, and a label
+        # the publisher chose beats anything inferred from a title — "Show
+        # Singing/Song" is a concert however little the title gives away. This
+        # also means the fix reaches the events already in the database instead
+        # of waiting for each source to be scraped again.
+        raw_note = _tidy_text(d.get("note") or "")
+        from_label = category_from_type(d.get("note")) if _is_label_only(raw_note) else None
+        guess = from_label or classify(d.get("title"), d.get("venue"))
+        # Still nothing: read the description. A title alone is often just a
+        # performer's name — "Luc Langevin", "Prom'Classic", "Lou Queernaval"
+        # say nothing, while their descriptions say "spectacle", "compétition
+        # sportive" and "carnaval". Last resort on purpose: the title is the
+        # better signal when it has one, and a long description can mention a
+        # word that belongs to some other evening.
+        if guess == "autre" and not _is_label_only(raw_note):
+            from_note = classify(_note_full(d.get("note")), None)
+            if from_note != "autre":
+                guess = from_note
+        if guess and guess != "autre":
             d["category"] = guess
     # Hand-pinned category corrections win over everything above.
     apply_override(d)

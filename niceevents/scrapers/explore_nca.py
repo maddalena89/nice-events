@@ -27,7 +27,7 @@ from typing import Iterator, Optional
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from ..models import Event, classify, parse_date
+from ..models import Event, category_from_type, classify, parse_date
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -302,7 +302,10 @@ class ExploreNCA(HttpScraper):
             start=start,
             end=end,
             town=town,
-            category=classify(title, labels),
+            # The label is this source's own taxonomy, so trust it before
+            # guessing from the title; classify() stays as the fallback for the
+            # labels _TYPE_TO_CAT deliberately leaves unmapped.
+            category=category_from_type(labels) or classify(title, labels),
             url=href if href.startswith("http") else BASE + href,
             note=labels or None,
             source=self.name,

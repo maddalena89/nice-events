@@ -57,15 +57,25 @@ DISPLAY_CATEGORIES = {
 #     rave.
 _CATEGORY_RULES: list[tuple[str, str]] = [
     (r"vide[- ]grenier|brocante|braderie|bourse|vide[- ]dressing|vide[- ]maison|chiner", "brocante"),
-    (r"\bmilonga|\btango|practica|bal\b|guinguette|salsa|bachata|kizomba|zouk|"
+    # "\bbal\b", not "bal\b": without the leading boundary it matched the end of
+    # any word ending in those letters, and "Free English Conversation Club with
+    # global people" was filed under Tango & dance because of "glo-BAL". Cymbal,
+    # verbal and tribal were queued up behind it.
+    (r"\bmilonga|\btango|practica|\bbal\b|guinguette|salsa|bachata|kizomba|zouk|"
      r"swing|lindy|charleston|balboa|danse|dance|soir[ée]es? latin|latino|latina", "danse"),
-    (r"exposition|\bexpo\b|vernissage|exhibition|galerie|rétrospective|collection permanente", "expo"),
+    (r"exposition|\bexpo\b|vernissage|exhibition|galerie|\bgallery\b|rétrospective|"
+     r"retrospective|collection permanente", "expo"),
     # Nightlife → Clubs & other. Kept separate from live music.
     (r"\bdj\b|dj set|clubbing|night ?club|bo[iî]te de nuit|techno|\bhouse\b|\belectro\b|\brave\b|"
      r"after[\s-]?party|club night|soir[ée]e club|ap[ée]ro club|warehouse", "autre"),
     (r"concert|jazz|live music|musique live|orchestre|philharmoni|chorale|r[ée]cital|fanfare|"
-     r"blues|reggae|lyrique|art lyrique|chant lyrique|festival de musique", "concert"),
-    (r"théâtre|theatre|spectacle|opéra|opera|ballet|one man show|humour|cirque|danse contemporaine", "scene"),
+     r"blues|reggae|lyrique|art lyrique|chant lyrique|festival de musique|"
+     # English, for the sources that publish in it
+     r"classical music|chamber music|symphony|big band|\bchoir\b|\brecital\b|"
+     r"sonate|sonata|quatuor|quartet", "concert"),
+    (r"théâtre|theatre|spectacle|opéra|opera|ballet|one man show|one woman show|humour|cirque|"
+     r"danse contemporaine|stand.?up|\bcomedy\b|marionnette|\bpuppet|\bcircus\b|"
+     r"caf[ée].?th[ée][âa]tre", "scene"),
     (r"visite guidée|visite|guided (tour|visit)|parcours patrimoine|balade", "visite"),
     # Business BEFORE workshops, and it no longer owns the word "conférence".
     # In French a "conférence" is a public lecture — an archaeologist talking
@@ -81,11 +91,19 @@ _CATEGORY_RULES: list[tuple[str, str]] = [
     # "\bcours\b", not "cours\b": without the leading boundary "Parcours" matched,
     # and an exhibition called "Fragments d'un Parcours" was tagged a workshop.
     (r"atelier|workshop|stage de|masterclass|initiation|\bcours\b|"
+     r"\b(?:art|painting|drawing|pottery|ceramic|cooking|craft|language|sewing|knitting|"
+     r"photography|writing|music) class(?:es)?\b|\bseminar\b|m[ée]ditation|meditation|"
      r"\b(?:\d+.week|online|free|beginners?) course\b|"
      r"conférence|conference|causerie|table ronde|rencontre littéraire", "atelier"),
-    (r"expat|language exchange|échange linguistique|apéro|picnic|pique-nique|rencontre|social|hangout|"
-     r"jeux de société|board game|quiz|blind test", "social"),
-    (r"marché|market|fête|festa|foire|festin|procession|feu d'artifice|carnaval|transhumance", "marche"),
+    # "social" is guarded the same way "bal" and "cours" are. In French it is
+    # mostly an administrative word — "droit social" is labour law, and a training
+    # course in Monegasque labour law was showing under Social & expat. The
+    # lookbehinds knock out the collocations that are never a social evening.
+    (r"expat|language exchange|échange linguistique|apéro|picnic|pique-nique|rencontre|"
+     r"(?<!droit )(?<!aide )(?<!action )(?<!centre )(?<!sciences )(?<!economie )social|"
+     r"hangout|jeux de société|board game|quiz|blind test", "social"),
+    (r"marché|market|fête|festa|foire|festin|procession|feu d'artifice|carnaval|carnival|"
+     r"transhumance|\bno[ëe]l\b|\bchristmas\b|village de no[ëe]l|f[ée]erie", "marche"),
     # Sport, named precisely. Three words used to drag in things that are not
     # sport at all (23 Sep 2026): "compétition" made a short-film festival's
     # competitions Sport, "marathon" did the same to a writing meetup's "Table
@@ -97,7 +115,13 @@ _CATEGORY_RULES: list[tuple[str, str]] = [
      r"semi.?marathon|(?<!reads )\bmarathon\b(?!.{0,40}(?:reads|writing|film|series|coding))|"
      r"triathlon|régate|pétanque|yoga|running|natation|escalade|judo|karaté|taekwondo|"
      r"cyclisme|\bvtt\b|padel|aviron|\bvoile\b|water.?polo|"
-     r"self.?d[ée]fense|autod[ée]fense|arts martiaux|krav maga|boxe|fitness|pilates", "sport"),
+     r"self.?d[ée]fense|autod[ée]fense|arts martiaux|krav maga|boxe|fitness|pilates|"
+     # English disciplines. Sport is the LAST rule, so anything that also reads as
+     # a concert, a show or a workshop has already been claimed above; these only
+     # catch what would otherwise fall into the catch-all.
+     r"\brun\b|fun run|\brace\b|hiking|\bhike\b|\bski\b|skiing|snowboard|climbing|"
+     r"swimming|football|basketball|handball|\brugby\b|\btennis\b|\bgolf\b|equestrian|"
+     r"horse (?:racing|riding|meeting)|regatta|sailing|\bsurf|kayak|paddle", "sport"),
 ]
 
 
@@ -217,6 +241,39 @@ _TYPE_TO_CAT: list[tuple[str, str]] = [
     ("marche", "marche"), ("fete", "marche"), ("festin", "marche"),
     ("sport", "sport"), ("randonnee", "sport"),
     ("projection", "autre"), ("cinema", "autre"), ("film", "autre"),
+
+    # --- English labels, for Explore Côte d'Azur ---
+    #
+    # That source publishes its taxonomy in English ("Exhibition Painting",
+    # "Competitive sport Ski", "One man Show / One woman show Comic") and was
+    # being sent through classify(), whose patterns are French. Some labels
+    # matched anyway, many did not, and the result was inconsistent in a way a
+    # reader could see: "Traditional festival" landed in markets & fêtes while
+    # "Traditional festival Christmas" landed in the catch-all, and "Show
+    # Singing/Song" ended up filed as a market.
+    #
+    # ORDER IS LOAD-BEARING, as above: the first substring match wins, so every
+    # compound label sits above the bare word it contains. "One man show" must
+    # beat "show"; "show dance" and "show singing" must beat it too, because the
+    # second word is the one that says what the evening actually is.
+    ("one man show", "scene"), ("one woman show", "scene"),
+    ("dance", "danse"),
+    ("singing", "concert"), ("song", "concert"), ("music", "concert"),
+    ("exhibition", "expo"),
+    ("traditional festival", "marche"), ("carnival", "marche"),
+    ("christmas", "marche"), ("procession", "marche"),
+    ("fair or show", "marche"), ("trade fair", "marche"),
+    ("comic", "scene"), ("show", "scene"),
+    # "sport" above already catches "Water sports", "Winter sports" and
+    # "Competitive sport Ball sports"; these are the ones that name the
+    # discipline without the word.
+    ("ski", "sport"), ("climbing", "sport"), ("surfing", "sport"),
+    ("skating", "sport"), ("cycling", "sport"), ("running", "sport"),
+    ("heritage", "visite"), ("discovery", "visite"),
+    # Deliberately NOT mapped: "Festival" on its own (it says nothing about what
+    # kind), "Theme evenings DJ", "Flowers plants". Those fall through to
+    # classify(), which reads the title and does better with them than a guess
+    # from the label would.
 ]
 
 
