@@ -246,14 +246,22 @@ select{appearance:none;-webkit-appearance:none;padding-right:34px;
    reads as one row of like controls rather than a button gatecrashing it.
    Every declaration here that looks redundant is overriding the global
    button{} rule (11px uppercase 600, and a hover that inverts to solid ink). */
-#town-btn{display:flex;align-items:center;width:100%;
+#town-btn,#aud-btn{display:flex;align-items:center;width:100%;
   font-size:0.9062rem;font-weight:400;letter-spacing:normal;text-transform:none;text-align:left;
   padding:10px 34px 10px 12px;background-color:transparent;color:var(--ink);
   background-image:var(--chev);
   background-repeat:no-repeat;background-position:right 12px center;background-size:11px 11px}
-#town-btn:hover{background-color:var(--hover);color:var(--ink)}
-#town-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#town-btn[aria-expanded=true]{outline:2px solid var(--accent);outline-offset:-2px}
+#town-btn:hover,#aud-btn:hover{background-color:var(--hover);color:var(--ink)}
+#town-btn span,#aud-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#town-btn[aria-expanded=true],#aud-btn[aria-expanded=true]{outline:2px solid var(--accent);outline-offset:-2px}
+/* "Who for": the second multi-choice in the bar, built exactly like the town
+   one. It asks what the category boxes cannot. A concert, a workshop and a
+   guided visit can each be for children, or in English, or open to someone who
+   has never tried; those are about the person, not about the kind of event, so
+   they get a control of their own instead of three more boxes in the grid. A
+   fixed width so the search box beside it does not jump as the label changes. */
+#aud-wrap{position:relative;flex:0 0 136px;width:136px;min-width:0}
+#aud-btn.set{box-shadow:inset 0 -3px 0 var(--accent)}
 /* The panel hangs off the trigger rather than pushing the page around. It is
    wider than the 210px trigger because commune names are long -- but capped to
    the viewport so it can never run off a narrow screen. z-index sits under the
@@ -711,7 +719,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .barbtn:hover i,.barbtn[aria-expanded="true"] i{color:inherit}
  .barbtn[aria-expanded="true"]{background:var(--ink);color:var(--paper)}
  #fbtn{display:flex}
- #bar > .chk,#reset,#tod{display:none}
+ #bar > .chk,#reset,#tod,#aud-wrap{display:none}
  .cats{display:none}
 
  /* The count line under the filters is noise on a phone; it only appears while
@@ -1141,6 +1149,19 @@ body.view-map::after{display:none}
     <option value="evening">Evening</option>
     <option value="late">Late night</option>
   </select>
+  {# Who it is for, kept apart from what it is: see audience.py. Filled in by
+     the script from the same short list the build uses. #}
+  <div id="aud-wrap">
+    <button type="button" id="aud-btn" aria-expanded="false" aria-haspopup="true"
+            aria-controls="aud-panel"><span id="aud-label">For anyone</span></button>
+    <div class="multi-panel" id="aud-panel" role="group" aria-label="Filter by who it is for" hidden>
+      <div class="multi-head">
+        <span>Who it's for</span>
+        <button type="button" class="linklike" id="aud-clear">Clear</button>
+      </div>
+      <div class="multi-list" id="aud-list"></div>
+    </div>
+  </div>
   <label class="chk"><input type="checkbox" id="online"> Online too</label>
   <label class="chk"><input type="checkbox" id="freeonly"> Free only</label>
   <button id="reset" aria-label="Reset all filters" title="Reset all filters">
@@ -1278,6 +1299,8 @@ body.view-map::after{display:none}
     <div class="cats" id="fs-where"></div>
     <div class="fs-label">What</div>
     <div id="fs-cats"></div>
+    <div class="fs-label">Who for</div>
+    <div class="cats" id="fs-aud"></div>
     <div class="fs-label">Options</div>
     <div id="fs-opts"></div>
   </div>
@@ -1724,6 +1747,43 @@ function syncTown(){
   });
 }
 syncTown();
+
+// ---------- who it is for ----------
+// A second, short list beside the categories (audience.py decides which events
+// carry which). Ticking two asks for events that are BOTH: "family" and "in
+// English" together means an English-speaking family's afternoon, not a pile
+// of children's shows plus a pile of expat drinks.
+const AUD = {{ aud_json }};
+const audOf = e => e.aud || [];
+const audSel = new Set();
+const audOk = e => { for(const k of audSel) if(!audOf(e).includes(k)) return false; return true; };
+Object.keys(AUD).forEach(k => {
+  const l=document.createElement("label"); l.className="opt";
+  const i=document.createElement("input"); i.type="checkbox"; i.value=k;
+  i.onchange=()=>{ i.checked?audSel.add(k):audSel.delete(k); syncAud(); render(); };
+  const n=document.createElement("span"); n.textContent=AUD[k];
+  const c=document.createElement("i"); c.dataset.aud=k;
+  l.append(i,n,c);
+  $("aud-list").appendChild(l);
+});
+function syncAud(){
+  const ks=Object.keys(AUD).filter(k=>audSel.has(k));
+  // Two names do not fit the button; the count does, and the tooltip names them.
+  $("aud-label").textContent = !ks.length ? "For anyone" : ks.length===1 ? AUD[ks[0]] : ks.length+" chosen";
+  $("aud-btn").title = ks.length>1 ? ks.map(k=>AUD[k]).join(", ") : "";
+  $("aud-btn").classList.toggle("set", ks.length>0);
+  document.querySelectorAll("#aud-list input").forEach(i=>{i.checked=audSel.has(i.value);});
+}
+{
+  const wrap=$("aud-wrap"), btn=$("aud-btn"), panel=$("aud-panel");
+  const open = v => { panel.hidden=!v; btn.setAttribute("aria-expanded",String(v)); };
+  btn.onclick = e => { e.stopPropagation(); open(panel.hidden); };
+  $("aud-clear").onclick = () => { audSel.clear(); syncAud(); render(); };
+  document.addEventListener("click", e => { if(!wrap.contains(e.target)) open(false); });
+  document.addEventListener("keydown", e => {
+    if(e.key==="Escape" && !panel.hidden){ open(false); btn.focus(); }
+  });
+}
 {
   const dl=$("townlist");
   if(dl) TOWNS.forEach(t=>{const o=document.createElement("option");o.value=t;dl.appendChild(o);});
@@ -1933,10 +1993,12 @@ function renderExhibs(items){
 }
 
 // Search ignores accents and case: "fete" finds "Fête", "prive" finds "Privé".
-const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase();
+// Nor the kind of apostrophe: a phone types ’ and a laptop types ', and the
+// listings use both ("L’Alphabet", "L'Alphabet"). Either finds either.
+const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’‘`´]/g,"'").toLowerCase();
 // What a search looks through, folded once per event rather than on every key.
 const hay = e => e._hay || (e._hay = fold(
-  `${e.title} ${e.town} ${e.venue||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")}`));
+  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`));
 
 // Time of day. An event with no time given cannot be promised for the evening,
 // so it drops out once a time is chosen; a run with no set time (an exhibition)
@@ -1984,10 +2046,20 @@ function render(){
   else if(when) to=addDays(TODAY, +when);
   const byTown = !q && townSel.size;
 
-  const base=EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
+  // Everything but the "who for" choice first, so each of its three options can
+  // say how many events it would leave given what is already ticked.
+  const wide=EVENTS.filter(e=>(!byTown||townSel.has(e.town))&&overlaps(e,from,to)&&
     (showOnline||!e.online)&&
     (!freeOnly||e.free)&&inTod(e,tod)&&
     (!q||hay(e).includes(q)));
+  const base=audSel.size ? wide.filter(audOk) : wide;
+  document.querySelectorAll("[data-aud]").forEach(el=>{
+    const k=el.dataset.aud;
+    const n=wide.filter(e=>(!active.size||tagsOf(e).some(t=>active.has(t)))&&audOf(e).includes(k)&&
+      [...audSel].every(o=>o===k||audOf(e).includes(o))).length;
+    if(el.tagName==="I") el.textContent=n;
+    else { el.querySelector("i").textContent=n; setOn(el, audSel.has(k)); }
+  });
   [...$("cats").children].forEach(el=>{
     const c=el.querySelector("i"); if(!c) return;        // skip the "All" chip
     c.textContent=base.filter(e=>tagsOf(e).includes(el.dataset.k)).length;});
@@ -2034,7 +2106,7 @@ function render(){
     (q?" · searching all towns and dates":
       (when==="pick"?` on ${fmtDay(from)}`:when?" in range":"")+
       (townSel.size===1?` · ${[...townSel][0]}`:townSel.size?` · ${townSel.size} towns`:""))+
-    (active.size?" · filtered":"")+
+    (active.size||audSel.size?" · filtered":"")+
     (standing.length?` · ${standing.length} running now`:"");
 
   renderExhibs(standing);
@@ -2063,7 +2135,10 @@ function render(){
       : when==="weekend" ? "this weekend" : "";
     const head = q
       ? `Nothing here matches <b>${esc($("q").value.trim())}</b>.`
-      : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""} yet.`;
+      : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""}${
+          // Say which "who for" choice emptied the list, or it reads as if the
+          // whole town had nothing on.
+          audSel.size?" marked "+Object.keys(AUD).filter(k=>audSel.has(k)).map(k=>"<b>"+esc(AUD[k])+"</b>").join(" and "):""} yet.`;
     list.innerHTML=
       '<div class="empty">'
       + `<p class="empty-h">${head}</p>`
@@ -2077,6 +2152,7 @@ function render(){
       town: towns.length===1 ? towns[0] : "",
       date: oneDay && oneDay>=TODAY ? oneDay : "",
     });
+    keepPlace();
     return;}
 
   // Built as ONE string and parsed once, rather than createElement +
@@ -2120,6 +2196,7 @@ function render(){
           ${e.free?'<span class="pill free">Free</span>':""}
           ${e.outdoor?'<span class="pill out">Outdoor</span>':""}
           ${e.online?'<span class="pill out">Online</span>':""}
+          ${audOf(e).map(k=>`<span class="pill out">${esc(k==="beginner"?"Beginners":AUD[k]||k)}</span>`).join("")}
           ${runBadge(e)}
           ${ttl}
           <button class="calbtn" data-fp="${esc(e.fingerprint)}" aria-label="Add ${esc(e.title)} to calendar" title="Add to calendar">${CAL_SVG}</button>
@@ -2129,12 +2206,13 @@ function render(){
         ${sub?`<div class="sub">${sub}</div>`:""}
       </div>
       <div class="where"><b>${esc(e.town)}</b>
-        <span>${e.venue?esc(e.venue):""}</span></div>
+        <span${e.address?` title="${esc(e.address)}"`:""}>${e.venue?esc(e.venue):""}</span></div>
       <div class="kind">${esc(CATNAME[e.category]||e.category)}</div></li>`);
   });
   if(last!==null) html.push(`</ul>`);     // close the final day's list
   list.innerHTML=html.join("");
   syncPane();
+  keepPlace();
 }
 
 // ---------- phone controls ----------
@@ -2151,6 +2229,14 @@ $("fs-tod").innerHTML = [...$("tod").options]
 $("fs-where").innerHTML = ["", ...TOP_TOWNS]
   .map(t => `<button type="button" class="cat" data-town="${esc(t)}">${esc(t) || "All towns"}</button>`).join("");
 $("fs-tod").onclick = e => { const b = e.target.closest("[data-tod]"); if(!b) return; $("tod").value = b.dataset.tod; render(); };
+$("fs-aud").innerHTML = Object.keys(AUD)
+  .map(k => `<button type="button" class="cat" data-aud="${k}">${esc(AUD[k])}<i></i></button>`).join("");
+$("fs-aud").onclick = e => {
+  const b = e.target.closest("[data-aud]"); if(!b) return;
+  const k = b.dataset.aud;
+  if(audSel.has(k)) audSel.delete(k); else audSel.add(k);
+  syncAud(); render();
+};
 $("fs-where").onclick = e => {
   const b = e.target.closest("[data-town]"); if(!b) return;
   const t = b.dataset.town;
@@ -2174,7 +2260,7 @@ function syncPhoneBar(when, count){
   } else ind.style.opacity = "0";
   if(on && (on.offsetLeft < row.scrollLeft || on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth))
     row.scrollLeft = on.offsetLeft - row.offsetLeft - 8;
-  const n = active.size + ($("freeonly").checked?1:0) + ($("online").checked?1:0) + ($("tod").value?1:0);
+  const n = active.size + audSel.size + ($("freeonly").checked?1:0) + ($("online").checked?1:0) + ($("tod").value?1:0);
   $("fbtn-n").textContent = $("slim-n").textContent = n || "";
   document.querySelectorAll("#fs-tod [data-tod]").forEach(b => setOn(b, b.dataset.tod === $("tod").value));
   document.querySelectorAll("#fs-where [data-town]").forEach(b =>
@@ -2314,6 +2400,7 @@ $("tod").onchange=render; $("online").onchange=render; $("freeonly").onchange=re
 $("reset").onclick=()=>{$("q").value="";$("tod").value="";$("when").value="30";$("day").value="";
   townSel.clear(); if(TOWNS.includes("Nice")) townSel.add("Nice"); syncTown();
   $("online").checked=false; $("freeonly").checked=false;
+  audSel.clear(); syncAud();
   active.clear();
   document.querySelectorAll("#cats .cat").forEach(c=>c.classList.remove("on"));
   $("cat-all").classList.add("on");                    // reset back to "All the events"
@@ -2815,7 +2902,7 @@ function buildVenues(){
 function renderVenues(){
   if(!VENUES) buildVenues();
   const q = fold($("q").value.trim());
-  const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free);
+  const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free) && audOk(e);
   const list = VENUES.filter(v => (q ? v.hay.includes(q) : !townSel.size || townSel.has(v.town)))
     .map(v => ({v, evs: v.events.filter(pick)})).filter(x => x.evs.length);
   list.sort((a,b) => vnSort === "az" ? a.v.sort.localeCompare(b.v.sort, "fr") : b.evs.length - a.evs.length || a.v.sort.localeCompare(b.v.sort, "fr"));
@@ -2873,6 +2960,7 @@ function showView(v){
   document.querySelector(".feed").hidden = mapOn || v === "venues";
   if(v === "venues") renderVenues();
   if(v === "runs") openRuns();
+  keepPlace();
   if(!mapOn) return;
   if(PHONE.matches){
     const y = document.querySelector(".viewrow").getBoundingClientRect().top + scrollY - 72;
@@ -2892,6 +2980,7 @@ $("view-venues").onclick = () => showView("venues");
 function goVenue(key){
   const v = VENUES.find(x => x.key === key); if(!v) return false;
   $("q").value = ""; $("freeonly").checked = false; active.clear(); syncCats();
+  audSel.clear(); syncAud();
   townSel.clear(); townSel.add(v.town); syncTown();
   vnOpen = key; showView("venues"); render();
   const h = document.querySelector(`.vn-h[data-v="${CSS.escape(key)}"]`);
@@ -2917,6 +3006,70 @@ function goVenue(key){
   if(want) goVenue(want);
 })();
 { const v = new URLSearchParams(location.search).get("view"); if(v === "venues" || v === "map") showView(v); }
+
+// ---------- keeping your place ----------
+// A phone throws a background tab away to save memory, so coming back from the
+// ticket page or from Maps reloaded this one at the top with every filter gone.
+// The filters, the view and how far down you were are therefore kept for the
+// life of the tab, and put back when that same tab loads again within half an
+// hour. sessionStorage, deliberately: it never reaches the next visit, is not
+// shared between tabs, and nothing leaves the device. Only a reload of the SAME
+// address gets its place back: a fresh arrival starts fresh, and so does a link
+// that says what to show (?q=, ?venue=, a shared ?e=).
+// "Running now" is not kept: it opens folded, always.
+// var, not let: render() calls keepPlace() and first runs far above this line.
+var keeping = false, keepT = 0, placeBack = false;
+const KEEP = "won:place", KEEP_MS = 30 * 60 * 1000;
+function keepPlace(){
+  if(!keeping) return;
+  try { sessionStorage.setItem(KEEP, JSON.stringify({t: Date.now(), u: location.search, q: $("q").value, when: $("when").value,
+    day: $("day").value, tod: $("tod").value, towns: [...townSel], cats: [...active], aud: [...audSel],
+    free: $("freeonly").checked, online: $("online").checked,
+    view: view === "runs" ? "list" : view, vn: vnOpen, y: Math.round(scrollY)})); } catch(_) {}
+}
+(() => {
+  let kept = null;
+  try {
+    const nav = (performance.getEntriesByType("navigation")[0] || {}).type;
+    if(nav === "reload" || nav === "back_forward" || document.wasDiscarded){
+      const k = JSON.parse(sessionStorage.getItem(KEEP) || "null");
+      if(k && k.u === location.search && Date.now() - k.t < KEEP_MS) kept = k;
+    }
+  } catch(_) {}
+  if(kept){
+    const has = (sel, v) => [...sel.options].some(o => o.value === v);
+    $("q").value = kept.q || "";
+    if(has($("when"), kept.when)) $("when").value = kept.when;
+    // A picked day that has gone by is no use: back to the opening range.
+    if(kept.when === "pick"){ if(kept.day >= TODAY) $("day").value = kept.day; else $("when").value = "30"; }
+    if(has($("tod"), kept.tod)) $("tod").value = kept.tod;
+    $("freeonly").checked = !!kept.free; $("online").checked = !!kept.online;
+    townSel.clear(); (kept.towns || []).forEach(t => { if(TOWNS.includes(t)) townSel.add(t); });
+    active.clear(); (kept.cats || []).forEach(c => { if(CATNAME[c]) active.add(c); });
+    audSel.clear(); (kept.aud || []).forEach(a => { if(AUD[a]) audSel.add(a); });
+    syncTown(); syncCats(); syncAud();
+    if(kept.view === "venues" || kept.view === "map"){ vnOpen = kept.vn || null; showView(kept.view); }
+    render();
+    if(kept.y > 0){
+      placeBack = true;                // the shared-link scroll below stands down
+      try { history.scrollRestoration = "manual"; } catch(_) {}
+      const back = () => scrollTo(0, kept.y);
+      back();
+      // Once more when the fonts are in: each row is a hair taller then, and a
+      // hair a row is a long way two hundred rows down. Not if a finger got
+      // there first.
+      let moved = false;
+      ["wheel","touchstart","keydown"].forEach(t =>
+        addEventListener(t, () => { moved = true; }, {passive: true, once: true, capture: true}));
+      addEventListener("load", () => { if(!moved) back(); }, {once: true});
+    }
+  }
+  keeping = true;
+  keepPlace();                         // so what is kept is always THIS page's
+  addEventListener("scroll", () => { clearTimeout(keepT); keepT = setTimeout(keepPlace, 250); }, {passive: true});
+  addEventListener("pagehide", keepPlace);
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "hidden") keepPlace(); });
+})();
 PHONE.addEventListener("change", () => { if(view === "runs" && !PHONE.matches) showView("list"); });
 $("map-me").onclick = () => {
   if(!map) return;
@@ -2937,6 +3090,7 @@ $("map-me").onclick = () => {
 const PIN_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>';
 const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 const OUT_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M7 17L17 7M8 7h9v9"/></svg>';
+const WHO_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.6 3.4-5.5 7-5.5s6.4 1.9 7 5.5"/></svg>';
 const host = u => { try { return new URL(u).hostname.replace(/^www\./,""); } catch(_) { return "the source"; } };
 function whenLines(e){
   const time = (!e.cancelled && e.time) ? e.time : "";
@@ -2960,8 +3114,13 @@ function openEvent(fp, push){
   const inPane = !!(SPLIT && SPLIT.matches) && !mapOn && view !== "venues";   // the pane is hidden behind those views
   const day = e.start < TODAY ? TODAY : e.start;
   const [w1, w2] = whenLines(e);
-  const where1 = e.venue || e.town, where2 = e.venue ? e.town : "";
-  const map = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([e.venue, e.town].filter(Boolean).join(", "));
+  // The venue's name on the first line, where it is on the second. The street
+  // address is its own field now (venues.py lifts it out of the name), so it can
+  // sit here and go to the map without cluttering every row of the list.
+  const where1 = e.venue || e.address || e.town;
+  const where2 = [e.venue ? e.address : "", (e.venue || e.address) ? e.town : ""].filter(Boolean).join(", ");
+  const map = "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([e.venue, e.address, e.town].filter(Boolean).join(", "));
+  const who = audOf(e).map(k => AUD[k]).filter(Boolean);
   const title = e.url && !e.cancelled
     ? `<a href="${esc(e.url)}" target="_blank" rel="noopener nofollow">${esc(e.title)}</a>`
     : esc(e.title);
@@ -2979,6 +3138,7 @@ function openEvent(fp, push){
       <div class="ev-fact">${PIN_SVG}<div><b>${esc(where1)}</b>${where2?`<span>${esc(where2)}</span>`:""}</div>
         <a href="${esc(map)}" target="_blank" rel="noopener">Map</a></div>
       ${(!e.free && e.price)?`<div class="ev-fact"><span style="width:20px;text-align:center;font-weight:700;color:var(--ink)">€</span><div><b>${esc(e.price)}</b></div></div>`:""}
+      ${who.length?`<div class="ev-fact">${WHO_SVG}<div><b>${esc(who.join(" · "))}</b></div></div>`:""}
     </div>
     ${e.note?`<p class="ev-note">${esc(e.note)}</p>`:""}
     <div class="ev-acts">
@@ -3068,7 +3228,7 @@ document.addEventListener("click", ev => {
 // ---------- a light tick (Android only: iPhones do not let web pages vibrate) ----------
 const tick = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch(_) {} };
 document.addEventListener("click", ev => {
-  if(ev.target.closest("#whenrow [data-w], #cats .cat, #fs-opts .chk input")) tick();
+  if(ev.target.closest("#whenrow [data-w], #cats .cat, #fs-aud .cat, #fs-opts .chk input")) tick();
 });
 
 // ---------- the town reel ----------
@@ -3199,7 +3359,7 @@ if(typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestP
 // the row into view once.
 if(HL_FP && PHONE.matches && FP_MAP.has(HL_FP)) openEvent(HL_FP, false);
 else syncPane();
-if(HL_FP){
+if(HL_FP && !placeBack){
   const hit=$("list").querySelector('.row[data-fp="'+CSS.escape(HL_FP)+'"]');
   if(hit) setTimeout(()=>hit.scrollIntoView({block:"center",behavior:"smooth"}),80);
 }

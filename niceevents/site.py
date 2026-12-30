@@ -32,12 +32,16 @@ from .suppress import drop_suppressed
 from .noise import drop_noise
 from . import details, geocode
 from . import landing
+from . import price as pricing
+from . import quality, venues
+from .audience import AUDIENCES, audiences
 from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_type, classify,
                      out_of_area,
                      ld_datetime, paris_offset,
                      extra_categories, slugify,
                      weekly_weekdays)
 from .overrides import apply_override
+from .scrapers.harvest import _price_from_text
 
 TPL_DIR = Path(__file__).resolve().parent.parent / "templates"
 
@@ -353,17 +357,69 @@ def _near(a: str, b: str) -> bool:
     """Equal, or one typo apart in a long word: "bouderbala" / "bourderbala"."""
     if a == b:
         return True
-    if min(len(a), len(b)) < 6 or abs(len(a) - len(b)) > 1:
+    if abs(len(a) - len(b)) > 1:
         return False
-    if len(a) == len(b):
-        return sum(x != y for x, y in zip(a, b)) == 1
-    short, long_ = sorted((a, b), key=len)
-    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+    # A plural is not a typo and needs no minimum length: "plume" / "plumes",
+    # "salon" / "salons", "femme" / "femmes". Three pairs in the feed on
+    # 30 Dec 2026 were one event listed twice by the city's own agenda, a
+    # letter apart: "Mille et une plume(s)", "Salon(s) Studyrama".
+    if len(a) != len(b) and min(len(a), len(b)) >= 4:
+        short, long_ = sorted((a, b), key=len)
+        if long_ == short + "s" or long_ == short + "x":
+            return True
+    # One letter added or dropped: five letters is enough ("ferie" / "feerie").
+    # One letter CHANGED needs six, because at five that joins real pairs of
+    # different words ("conte" / "comte", "salle" / "selle").
+    if len(a) != len(b):
+        if min(len(a), len(b)) < 5:
+            return False
+        short, long_ = sorted((a, b), key=len)
+        return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+    if len(a) < 6:
+        return False
+    return sum(x != y for x, y in zip(a, b)) == 1
 
 
 def _contained(small: set, big: set) -> bool:
     """Every word of `small` is in `big`, allowing one typo in a long word."""
     return all(w in big or any(_near(w, x) for x in big) for w in small)
+
+
+#: Version words that are also ordinary words in a show's name. "Libre" keeps a
+#: free visit apart from a guided one, and it is also the title of Yann
+#: Guillarme's tour; "nuit" keeps a night visit apart, and Morgane Cadignan's
+#: show is "La Nuit Je Mens"; "partie" marks a second sitting, and every concert
+#: with a support act says "1ère partie". The hard ones (nocturne, guidée,
+#: enfants, natation…) are never relaxed.
+_SOFT_VARIANTS = {"libre", "nuit", "partie", "session", "seance"}
+_SUBTITLE_SEP = re.compile(r"^\s*(?:[-–—:+|(,/]|\bde\b|\bpar\b|\bavec\b)")
+
+
+def _plain(title: Optional[str]) -> str:
+    t = unicodedata.normalize("NFD", (title or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", re.sub(r"[’'«»\"!?.]", " ", t)).strip()
+
+
+def _is_subtitle(a: dict, b: dict, clash: set) -> bool:
+    """The longer title is the shorter one plus a subtitle, from another source:
+    "Yann Guillarme" and "Yann Guillarme - Libre ! - Tournée", "Pauline Croze"
+    and "Pauline Croze + 1ère partie : Fanny", "Jean-Benoît Diallo" and "Libre
+    Arbitre de Jean-Benoît Diallo". The version word is then part of a name, not
+    a different version of the evening. Only for the soft words, only across two
+    sources (one source listing both IS listing two things), and only when the
+    shorter title sits whole at one end with a separator beside it — so "Visite
+    libre du jardin" never joins "Visite guidée du jardin"."""
+    if not clash <= _SOFT_VARIANTS or a.get("source") == b.get("source"):
+        return False
+    short, long_ = sorted((_plain(a.get("title")), _plain(b.get("title"))), key=len)
+    if len(short) < 6 or short == long_:
+        return False
+    if long_.startswith(short):
+        return bool(_SUBTITLE_SEP.match(long_[len(short):]))
+    if long_.endswith(short):
+        return bool(re.search(r"(?:[-–—:|,/]|\bde|\bpar|\bavec)\s*$", long_[:-len(short)]))
+    return False
 
 
 def _same_listing(a: dict, b: dict) -> bool:
@@ -393,15 +449,24 @@ def _same_listing(a: dict, b: dict) -> bool:
     if (a.get("town") or "") != (b.get("town") or ""):
         return False
     va, vb = _venue_words(a.get("venue")), _venue_words(b.get("venue"))
+    ta, tb = _dup_words(a.get("title")), _dup_words(b.get("title"))
+    st, lt = sorted((ta, tb), key=len)
+    if not a.get("venue") and not b.get("venue"):
+        # Neither row names a place, so the venue test below has nothing to
+        # compare and used to refuse outright. That left "Féerie de Noël" and
+        # "Férie de Noël" in Carros, same source, same day, as two events. With
+        # no venue to lean on the titles must match word for word (a typo
+        # allowed) in BOTH directions, and the times must not disagree.
+        if len(st) < 2 or len(ta) != len(tb) or not (_contained(ta, tb) and _contained(tb, ta)):
+            return False
+        return not (a.get("time") and b.get("time") and a["time"] != b["time"])
     if not va or not vb:
         return False
     sv, lv = sorted((va, vb), key=len)
     if not sv <= lv:
         return False
-    ta, tb = _dup_words(a.get("title")), _dup_words(b.get("title"))
-    st, lt = sorted((ta, tb), key=len)
-    if (ta ^ tb) & _VARIANT_WORDS:                     # a different version of it
-        return False
+    if (ta ^ tb) & _VARIANT_WORDS and not _is_subtitle(a, b, (ta ^ tb) & _VARIANT_WORDS):
+        return False                                   # a different version of it
     if len(st) >= 2 and _contained(st, lt):
         pass                                           # same words (a typo allowed)
     else:
@@ -418,8 +483,28 @@ def _same_listing(a: dict, b: dict) -> bool:
             return False
     single_day = (a.get("end") or a["start"]) == a["start"]
     if single_day and a.get("time") and b.get("time") and a["time"] != b["time"]:
-        return False
+        # Two times on one day are two sittings — when ONE source lists both.
+        # Two sources half an hour apart are the doors and the show: the hall
+        # says 20:00, the ticket seller says 20:30, and it is one evening.
+        # "Yann Guillarme" 20:30 (the city) and "Yann Guillarme - Libre ! -
+        # Tournée" 20:00 (OpenAgenda), Théâtre Lino Ventura, 12 March 2027, and
+        # five more like it on 30 Dec 2026.
+        if a.get("source") == b.get("source") or _minutes_apart(a["time"], b["time"]) > DOORS_GAP_MIN:
+            return False
     return True
+
+
+#: How far apart two sources may put the start of the same evening. Doors and
+#: curtain are rarely more than half an hour apart; an hour would start joining
+#: a 19:00 talk to the 20:00 concert that follows it.
+DOORS_GAP_MIN = 30
+
+
+def _minutes_apart(a: str, b: str) -> int:
+    try:
+        return abs((int(a[:2]) * 60 + int(a[3:5])) - (int(b[:2]) * 60 + int(b[3:5])))
+    except (ValueError, IndexError):
+        return 10 ** 6
 
 
 #: Something you go to at a set hour that NAMES an exhibition without being it:
@@ -468,7 +553,9 @@ def _within_run(inner: dict, run: dict) -> bool:
         return False
     ti, tr = _dup_words(inner.get("title")), _dup_words(run.get("title"))
     st, lt = sorted((ti, tr), key=len)
-    if len(st) < 2 or not st <= lt:
+    # A typo allowed, as in _same_listing: "Thélonius & Lola" for two nights from
+    # the theatre and "Théolonius & Lola" night by night from the city.
+    if len(st) < 2 or not _contained(st, lt):
         return False
     raw_i, raw_r = _fold_words(inner.get("title"), set()), _fold_words(run.get("title"), set())
     if (raw_i ^ raw_r) & (_VARIANT_WORDS | _OCCASION_WORDS):
@@ -531,6 +618,11 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
                 if not base.get(f) and m.get(f):
                     base[f] = m[f]
             base["free"] = bool(base.get("free") or m.get("free"))
+        # Doors and curtain reported by two sources: keep the earlier, so nobody
+        # who trusts the row arrives after it has started.
+        times = sorted({m["time"] for m in members if m.get("time")})
+        if len(times) > 1 and _minutes_apart(times[0], times[-1]) <= DOORS_GAP_MIN:
+            base["time"] = times[0]
         # The whole run, not the opening weekend the richest listing described.
         base["start"] = min(m["start"] for m in members)
         last = max((m.get("end") or m["start"]) for m in members)
@@ -1181,6 +1273,23 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     free_hay = f"{d.get('title', '')} {full}"
     if not d["free"] and _FREE_POS.search(free_hay) and not _PRICE.search(free_hay):
         d["free"] = True
+
+    # One format for the price (price.py), read from the description when the
+    # source put it there rather than in a field of its own. A price that only
+    # says "gratuit" becomes the Free pill, never a "0 €".
+    raw_price = d.get("price") or _price_from_text(d.get("note") or "")
+    if raw_price and pricing.is_free(raw_price):
+        d["free"] = True
+        d["price"] = None
+    else:
+        d["price"] = pricing.tidy(raw_price)
+
+    # Who it is for, apart from what it is (audience.py). Read from the FULL
+    # description, before it is cut to a line: "débutants bienvenus" and "dès
+    # 6 ans" are usually the last thing an organiser writes.
+    aud = audiences(d.get("title"), full, d.get("source"))
+    if aud:
+        d["aud"] = aud
     d["note"] = _shorten(full)
 
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
@@ -1302,6 +1411,8 @@ def _event_ld(e: dict, base: str) -> dict:
                 "addressCountry": "FR",
             },
         }
+        if e.get("address"):
+            ld["location"]["address"]["streetAddress"] = e["address"]
 
     if e.get("note"):
         ld["description"] = e["note"]
@@ -1707,6 +1818,13 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # Cancelled events stay as their own struck-through row, and must NOT be folded
     # into a collapsed range, or a single cancelled date would disappear into an
     # otherwise-active run of the same event.
+    # One name per place (venues.py), BEFORE anything compares venues: the
+    # duplicate checks below look at venue words, and "Lino Ventura (Théâtre)"
+    # against "THEATRE LINO VENTURA" is the same hall.
+    renamed = venues.canonicalise(dicts)
+    if renamed:
+        print(f"  {renamed} venue name(s) brought to one spelling, "
+              f"{sum(1 for d in dicts if d.get('address'))} street address(es) lifted out")
     cancelled = [e for e in dicts if e.get("cancelled")]
     active = [e for e in dicts if not e.get("cancelled")]
     events = _collapse_recurring(_collapse_same_venue(_collapse_overlaps(active))) + cancelled
@@ -1720,7 +1838,12 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # to the town centre and is marked approximate, so the map can say so.
     places = geocode.load(conn)
     for e in events:
-        pt = geocode.point_for(e.get("venue"), e.get("town"), places)
+        # The cache is keyed on the spelling each venue ARRIVED with, so that is
+        # tried first; the tidied name second, for venues placed after today.
+        raw_venue = e.pop("_venue_raw", None)
+        pt = geocode.point_for(raw_venue or e.get("venue"), e.get("town"), places)
+        if (not pt or pt.get("approx")) and raw_venue and raw_venue != e.get("venue"):
+            pt = geocode.point_for(e.get("venue"), e.get("town"), places) or pt
         if pt:
             e["lat"], e["lon"] = pt["lat"], pt["lon"]
             if pt.get("approx"):
@@ -1763,6 +1886,13 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         json.dumps(_source_report(conn, events), ensure_ascii=False, indent=1),
         encoding="utf-8",
     )
+
+    # Which listings are missing a time, a venue or a link, and whose they are.
+    # A report only: nothing is dropped for having a gap. See quality.py.
+    rep = quality.report(events)
+    (out / "quality.json").write_text(
+        json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(quality.summary(rep))
 
     # Sitemap. Written here rather than kept in static/ so <lastmod> is the day
     # the site was actually built, which is the only part of it search engines
@@ -1849,6 +1979,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         # chip; the template prepends an "All the events" chip in front of these.
         categories=DISPLAY_CATEGORIES,
         cat_json=json.dumps(DISPLAY_CATEGORIES, ensure_ascii=False),
+        aud_json=json.dumps(AUDIENCES, ensure_ascii=False),
         weather_json=json.dumps(weather or {}),
         stats=stats,
         updated=updated,
