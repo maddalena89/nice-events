@@ -1638,15 +1638,25 @@ def search_tips(events: list[dict], today: Optional[date] = None) -> list[str]:
     for e in events:
         if e.get("online") or (e.get("end") or e.get("start") or "") < iso:
             continue
-        tags = e.get("tags") or [e.get("category")]
+        # `or [category]` only when `tags` is MISSING, not when it is an empty
+        # list: the page writes `e.tags || [e.category]`, which keeps an empty
+        # list empty, and the two must count the same thing.
+        tags = e["tags"] if e.get("tags") is not None else [e.get("category")]
         hay.append((" " + " ".join(_tip_fold(x) for x in (
             e.get("title"), e.get("town"), e.get("venue"), e.get("note"),
-            " ".join(DISPLAY_CATEGORIES.get(t, t or "") for t in tags))),
+            " ".join(DISPLAY_CATEGORIES.get(t, t or "") for t in tags))) + " ",
             e.get("start") or ""))
     out: list[str] = []
     for family in _SEARCH_TIP_FAMILIES:
         for word in family:
-            w = " " + _tip_fold(word).strip()
+            # Surrounded by spaces, so this count is a strict LOWER BOUND on
+            # what the page will return. The page matches an ordinary word on
+            # its start (" cinema" also finds "cinematographique") and a word
+            # that names a kind only whole-word; counting " word " is a subset
+            # of both, so a suggestion can only ever under-promise. Counting
+            # the prefix instead admitted "galerie" on 15 listings the page
+            # then showed as 22, and rejected words the page would have found.
+            w = " " + _tip_fold(word).strip() + " "
             starts = [st for h, st in hay if w in h]
             if (len(starts) >= _TIP_MIN_TOTAL
                     and sum(1 for st in starts if st <= soon) >= _TIP_MIN_SOON):

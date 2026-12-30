@@ -332,6 +332,11 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
   letter-spacing:normal;text-transform:none;color:var(--accent-text);
   text-decoration:underline;text-underline-offset:3px}
 .qtip button:hover{background:none;color:var(--ink)}
+/* Any touch screen, not only one under 900px wide: the padding used to live in
+   the phone query, so a coarse pointer on a wider tablet got a 26px target.
+   The padding grows upwards and down, never sideways — horizontal padding
+   pushes the comma after the word away from it. */
+@media (pointer:coarse){ .qtip button{padding:13px 1px} .qtip{margin:-9px 0 6px} }
 .daymark{display:flex;align-items:baseline;gap:14px;margin:34px 0 0;padding-bottom:7px;border-bottom:2px solid var(--ink);
   font-size:1rem;font-weight:400}   /* an <h2> now; the b inside still sets the display size */
 .daymark b{font-size:1.375rem;font-weight:800;letter-spacing:-.02em}
@@ -743,7 +748,6 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .qtip{margin:-2px 0 10px;font-size:0.75rem}
  /* The touch target grows upwards, not sideways: horizontal padding on an
     inline button pushes the comma after it away from the word. */
- .qtip button{padding:9px 1px}
  #onnow{display:flex}
  #onnow:disabled{opacity:.45;cursor:default}
  #exhibs{display:none}
@@ -1215,7 +1219,7 @@ body.view-map::after{display:none}
     #qtip, whose words are server-rendered. aria-hidden on the sentence, because
     the same words go into #tally, which is role="status" — two live regions
     would announce every keystroke twice. The button keeps its own label. #}
-<p class="qtip" id="qfix" hidden></p>
+<p class="qtip" id="qfix" role="status" hidden></p>
 <div class="cats" id="cats"></div>
 <div class="viewrow">
   <div class="viewswitch" role="group" aria-label="How to look at the events">
@@ -2038,7 +2042,14 @@ function renderExhibs(items){
 // Search ignores accents and case: "fete" finds "Fête", "prive" finds "Privé".
 // Nor the kind of apostrophe: a phone types ’ and a laptop types ', and the
 // listings use both ("L’Alphabet", "L'Alphabet"). Either finds either.
-const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’‘`´]/g,"'").toLowerCase();
+// The ligatures first: NFD does NOT decompose œ, æ or ß, so the punctuation
+// pass below turned "cœur" into the two tokens "c" and "ur" and "Un petit bœuf"
+// into " b uf ". 70 listings carry one. Typing "boeuf" or "oeuvres" found
+// nothing at all, and "cœur" matched any listing with a word starting c and a
+// word starting ur.
+const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"")
+  .replace(/[’‘`´]/g,"'").toLowerCase()
+  .replace(/œ/g,"oe").replace(/æ/g,"ae").replace(/ß/g,"ss").replace(/ø/g,"o");
 // Folded, then every run of punctuation becomes ONE space and the whole string
 // is wrapped in spaces. That shape makes " "+word a word-START test with no
 // regex per event: "theatr" still finds "théâtre" and "brocante" still finds
@@ -2046,7 +2057,18 @@ const fold = s => s.normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[’‘`´]
 // (13) and cabaret (12) — "bar" returned 91 listings with the word in only 27.
 // The spaces also retire the hyphen, which nobody types: "villefranche sur mer"
 // found 0 of the 8 Villefranche events, "saint jean" 2 of 34.
-const words = s => " " + fold(s).replace(/[^a-z0-9]+/g," ").trim() + " ";
+// \p{L}\p{N} rather than a-z0-9: stripping everything else turned a query in
+// any other script into no query at all, so typing "концерт" quietly showed
+// the ordinary 30-day feed with nothing on screen saying the words had been
+// thrown away. Now they index and match like any others, and find nothing when
+// there is nothing — which is at least the truth.
+const words = s => " " + fold(s).replace(/[^\p{L}\p{N}]+/gu," ").trim() + " ";
+// One row per place, from venues.py. Parsed here rather than down in the venues
+// section because kindName() below reads it during the first render.
+const VENUE_ROWS = JSON.parse(document.getElementById("venuedata").textContent);
+const VENUE_NAME = {};
+for(const v of VENUE_ROWS) VENUE_NAME[v.key] = v.name;
+
 // ---------- what KIND of place it is ----------
 // "Some people will search for bar and we show them the venues that are bars,
 // the events that are in bars." Nothing in the data says what kind of place a
@@ -2070,6 +2092,7 @@ const KINDS = {
                name:"bar bars pub pubs brasserie brasseries taverne bistrot bistro guinguette cave caves",
                venues:"zonme|casita|chapa|distilleries ideales|quartier poulpe|folies edmonde|fourmiliere|fourmilliere|bateleur|one coffee shop"},
   theatre:    {ask:"theatre theatres theater theaters piece play plays spectacle", name:"theatre theatres theater", tag:"scene", venues:"anthea|stella|dix huit"},
+  // "sport" and "sports" are the whole category; a swimming pool is not.
   museum:     {ask:"museum museums musee musees", name:"musee musees museum pinacotheque"},
   gallery:    {ask:"gallery galleries galerie galeries vernissage", name:"galerie galeries gallery artotheque", venues:"109"},
   library:    {ask:"library libraries bibliotheque bibliotheques mediatheque mediatheques books livres",
@@ -2084,12 +2107,35 @@ const KINDS = {
   market:     {ask:"market markets marche marches brocante brocantes puces foire flea", name:"marche marches market halle halles", tag:"marche"},
   casino:     {ask:"casino casinos", name:"casino casinos"},
   harbour:    {ask:"port ports harbour harbor marina quay", name:"port ports marina capitainerie"},
-  stadium:    {ask:"stadium stade gymnase piscine patinoire sport sports match matches",
-               name:"stade stadium gymnase piscine patinoire boulodrome hippodrome", tag:"sport", venues:"allianz riviera|front neige|palestre"},
-  club:       {ask:"club clubs clubbing nightclub nightlife boite discotheque dj techno house electro",
-               name:"club clubs discotheque dancing", venues:"109|frigo 16|stockfish|chapa"},
-  comedy:     {ask:"comedy comedian humour humoriste comedie standup impro cabaret", name:"comedy", venues:"dix huit|stockfish"},
+  sport:      {ask:"sport sports", tag:"sport", venues:"allianz riviera|front neige"},
+  // Split from `sport`: these name a BUILDING, and inheriting tag:"sport" made
+  // every one of them return the whole Sport category — "piscine" gave 119
+  // listings where the feed holds three about a pool, and "matches" gave 118
+  // containing the word nowhere at all. "match" and "matches" are gone
+  // entirely: they name a fixture, not a place, and a literal search is right.
+  // `ask` is only "stadium" and "stade": a pool, a rink and a gym are specific
+  // buildings, not one kind, and asking for one of them by name should not
+  // return the other two. They stay in `name` so a venue called "Piscine
+  // Jean-Médecin" is still recognised as a sports building, and typing
+  // "piscine" is an ordinary literal search, which finds exactly the pools.
+  stadium:    {ask:"stadium stade",
+               name:"stade stadium gymnase piscine patinoire boulodrome hippodrome",
+               venues:"allianz riviera|front neige"},
+  // No "club"/"clubs" in `name`: in French a club is as often a sailing,
+  // tennis or ski club as a nightclub, and reading the name filed "Régate
+  // internationale de Star" at the Club Nautique and a tennis tournament at
+  // the Tennis Club de Beaulieu under nightlife. The genres that used to sit
+  // in `ask` — dj, techno, house, electro — are gone for the same reason: they
+  // name music, not a kind of room, and "house" is an ordinary English word.
+  club:       {ask:"club clubs clubbing nightclub nightlife boite discotheque",
+               name:"discotheque dancing", venues:"109|frigo 16|stockfish|chapa"},
+  // Also genres rather than places: humour, comédie, standup and impro say
+  // what is on, not where. "impro" returned all 72 events at the two comedy
+  // venues and buried the actual improv nights.
+  comedy:     {ask:"comedy comedians cabaret", name:"comedy", venues:"dix huit|stockfish"},
   opera:      {ask:"opera operas operette lyrique", name:"opera", venues:"diacosmie"},
+  // "palestre" was in stadium.venues as well, so "piscine" returned 19 concert
+  // nights at La Palestre. It belongs here and nowhere else.
   concerthall:{ask:"concert concerts gig gigs auditorium conservatoire philharmonie",
                name:"auditorium philharmonie conservatoire zenith arena nikaia palestre", tag:"concert"},
 };
@@ -2115,26 +2161,56 @@ function kindMarks(venue, tags){
   for(const key in KINDS){ const c = KINDS[key];
     if(c.name.some(w => n.includes(" "+w+" ")) ||
        (tags && c.tag.some(t => tags.includes(t))) ||
-       (k && c.venues.some(h => k.includes(h)))) out.push("~"+key); }
+       // Whole-word, like the `name` rule above: as a raw substring test the
+       // theatre fragment "stella" matched inside "plateau de chaSTELLAres"
+       // and filed three children's ski races at Auron under theatre.
+       (k && c.venues.some(h => (" "+k+" ").includes(" "+h+" ")))) out.push("~"+key); }
   return out.length ? out.join(" ") + " " : "";
 }
 
 // What a search looks through, folded once per event rather than on every key.
+// Category display names are indexed as text, so "brocantes" finds the
+// Brocantes & fêtes chip — but a word that NAMES A KIND is answered by the kind
+// system, not by a label. Without this filter "Clubs & other" put " clubs " on
+// every blood drive and scrabble afternoon in that category, and `clubs`
+// returned 329 listings against 123 for `club`. Every other kind word in a
+// category name — brocante, sport, concert, theatre — is already reached by
+// that kind's own `tag:`, so dropping them here costs nothing.
+const catWords = t => (CATNAME[t] || t).split(/[^a-zA-ZÀ-ÿ0-9]+/)
+  .filter(w => w && !(fold(w) in KINDASK)).join(" ");
+// What KIND of place this is, read off the name venues.py settled on rather
+// than the raw venue field: several sources pack the address into that field,
+// and the address was deciding the kind — "château" returned a show at "Maison
+// de la Création Place du Château", "église" a latino party on "Avenue de
+// l'Église Saint-Christophe".
+const kindName = e => (e.venueKey && VENUE_NAME[e.venueKey]) || e.venue || "";
 const hay = e => e._hay || (e._hay = words(
-  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(t=>CATNAME[t]||t).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
-  + kindMarks(e.venue, tagsOf(e)));
+  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(catWords).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
+  + kindMarks(kindName(e), tagsOf(e)));
 // The query is a LIST of words, all of which must appear — which is what the app
 // has done all along (ios/WhatsOnNice/EventStore.swift, matches()). As one
 // contiguous string the site lost "tango nice" (4 hits of 106), "concert nice"
 // (1 of 196), "théâtre antibes" (0 of 44). Splitting on punctuation is also what
 // fixes "bar...", which returned 0 where "bar" returns 70.
-const qwords = s => fold(s).replace(/[^a-z0-9]+/g," ").trim().split(" ").filter(Boolean);
+// Same character class as words() above, or a query in another script is
+// discarded here instead and the search silently does nothing.
+const qwords = s => fold(s).replace(/[^\p{L}\p{N}]+/gu," ").trim().split(" ").filter(Boolean);
 // A typed word that NAMES a kind matches the kind, or itself as a whole word —
 // not as the start of one. That is the difference between a search for "bar"
 // returning bars and returning Casino Barrière, Malongo Atelier Barista and
 // everything baroque. Ordinary words keep the word-START rule, so "theatr" works.
-const hits = (h, t) => { const k = KINDASK[t];
-  return k ? (h.includes(" ~"+k+" ") || h.includes(" "+t+" ")) : h.includes(" "+t); };
+// An ordinary word matches the START of a word; a word that names a kind
+// matches that kind's marker OR any spelling in its own `ask` list, whole-word.
+// Testing only the token typed made the count fall as you typed — c-i-n-e-m-a
+// went 50, 32, 41, 39, because at "cine" the prefix rule stopped and "Jeudi
+// cinéma" at the Bibliothèque Ariane dropped out. Asking the whole family
+// reunites jardin with jardins and cine with cinéma without reopening the hole
+// that let "bar" find baroque.
+const hits = (h, t) => {
+  const k = KINDASK[t];
+  if(!k) return h.includes(" " + t);
+  return h.includes(" ~" + k + " ") || KINDS[k].ask.some(a => h.includes(" " + a + " "));
+};
 const matchQ = (e, qs) => { const h = hay(e); return qs.every(t => hits(h, t)); };
 // ---------- "bap" is "bar" ----------
 // Built on the FIRST search that finds nothing, never on page load: it is one
@@ -2172,7 +2248,12 @@ function spellBuild(){
     const i = W.length; W.push(w); F.push(f); M.push(bits(w)); KW.push(kind.has(w));
     (byLen[w.length] = byLen[w.length] || []).push(i);
   }
-  SP = {W, F, M, KW, byLen, set: new Set(W), bits};
+  // The FULL frequency map is kept, not just the words that cleared the floor:
+  // the thin-result trigger needs to know whether the word someone typed is in
+  // the listings AT ALL, however rarely. Without that it rewrote 43 real words
+  // — "horse" became "house" and buried the Horseracing Winter Meeting at the
+  // Hippodrome, "valerie" became "galerie" and buried Valérie Van Haelen.
+  SP = {W, F, M, KW, byLen, set: new Set(W), bits, df};
 }
 const spellPop = x => { x=x-((x>>1)&0x55555555); x=(x&0x33333333)+((x>>2)&0x33333333);
                         x=(x+(x>>4))&0x0f0f0f0f; return (x*0x01010101)>>24; };
@@ -2211,7 +2292,10 @@ function spellWord(q){
       // becomes "gag" on its way to "tango". "bap" to "bar" still passes.
       if(!same && q.length === 3) continue;
       if(spellDist(q, w) > 1) continue;
-      const k = SP.KW[i], f = SP.F[i];
+      // A kind word wins a tie, but only if the feed actually holds any: a
+      // correction to a word with nothing behind it is worse than no
+      // correction, and the preference was absolute.
+      const f = SP.F[i], k = SP.KW[i] && f > 0;
       if(best===null || (k && !bk) || (k===bk && same && !bsame) || (k===bk && same===bsame && f > bs)){
         best=w; bk=k; bs=f; bsame=same;
       }
@@ -2226,6 +2310,10 @@ function spellQuery(qs){
   return out.some((w,i) => w !== qs[i]) ? out : null;
 }
 let spellOff = "";          // the query the visitor said to leave alone
+// The words the last render actually searched on, corrected or not. The venues
+// grid used to re-derive them from the box, so with "pud" showing "Showing pub"
+// over 118 listings, the Venues tab underneath read "0 venues".
+let qUsed = [];
 
 
 // Time of day. An event with no time given cannot be promised for the evening,
@@ -2246,6 +2334,10 @@ function inTod(e, tod){
 
 function render(){
   const typed=$("q").value.trim(), qw=qwords(typed), when=$("when").value;
+  // The opt-out is remembered on the FOLDED words, not the raw string: keyed on
+  // what was typed, changing "bap" to "Bap" or adding a space brought the
+  // correction straight back after the visitor had said to leave it alone.
+  const qwKey = qw.join(" ");
   // A query of nothing but punctuation is not a search. Everything below reads
   // `q` as a flag only — nothing calls .includes on it any more.
   const q = qw.length ? typed : "";
@@ -2257,7 +2349,6 @@ function render(){
   // Gone the moment there is something else to read: a query, a category that
   // would narrow what the word finds, or the Venues tab, where most of the
   // suggested words match a handful of places rather than a page of events.
-  if($("qtip")) $("qtip").hidden = !!q || active.size > 0 || view === "venues";
   $("day").hidden = when!=="pick";
   // Online events are off unless asked for. This site is about being somewhere;
   // a Zoom call that surfaced under "near Nice" is noise until someone opts in.
@@ -2290,6 +2381,12 @@ function render(){
     (showOnline||!e.online)&&
     (!freeOnly||e.free)&&inTod(e,tod)&&
     (!qs.length||matchQ(e,qs)));
+  // What the visitor will actually be looking at, chips and audience included.
+  // The correction used to be judged on pick() alone, so with a category chip
+  // on it compared 3 against 119, called the fix a win, and then printed
+  // "Showing bar" over a page reading 0 listings.
+  const seen = qs => pick(qs).filter(e =>
+    (!active.size || tagsOf(e).some(t => active.has(t))) && audOk(e)).length;
   let wide = pick(qw);
   // Two triggers, and the second is the interesting one.
   //
@@ -2312,22 +2409,58 @@ function render(){
   // kind, so neither passes. "bap" to "bar", 3 listings to 119, is the only one
   // that does.
   let fixed = null;
-  if(qw.length && wide.length < 5 && typed !== spellOff){
-    if(!SP) spellBuild();
-    const c = spellQuery(qw);
-    const kindsOnly = c && c.every((w,i) => w === qw[i] || (w in KINDASK));
-    if(c && (!wide.length || kindsOnly)){
-      const alt = pick(c);
-      if(alt.length && (!wide.length || alt.length >= wide.length * 3)){ fixed = c; wide = alt; }
+  // Measured on the QUERY ALONE, never on the filtered list. Counting what
+  // survives the town, date, free and category filters meant that turning on
+  // "Free only" was enough to make the corrector start rewriting words that
+  // match hundreds of listings.
+  const bare = qs => EVENTS.filter(e => matchQ(e, qs)).length;
+  if(qw.length && qwKey !== spellOff){
+    const raw = bare(qw);
+    if(!SP && raw < 5) spellBuild();
+    const c = raw < 5 ? spellQuery(qw) : null;
+    // Trigger 2 — a thin result rather than none — may only change a word that
+    // is NOT in the listings at all. "bap" is a prefix of Baptiste but never a
+    // whole word, so it still qualifies; "horse", "valerie", "concertos",
+    // "marine" and the other 43 words that appear once or twice no longer do.
+    const unknown = c && c.every((w, i) => w === qw[i] || !SP.df.has(qw[i]));
+    const kindsOnly = c && c.every((w, i) => w === qw[i] || (w in KINDASK));
+    if(c && (!raw || (kindsOnly && unknown))){
+      // `kept` is how many the words as typed really do find, so the sentence
+      // can say which of the two cases this is instead of claiming "nothing"
+      // over a list the visitor can reach in one click. The win is judged on
+      // `seen` — what the chips and audience leave standing — not on pick().
+      if(seen(c) && (!raw || bare(c) >= raw * 3)){ fixed = {words: c, kept: raw}; wide = pick(c); }
     }
   }
+  qUsed = fixed ? fixed.words : qw;
+  // Down here rather than beside the other bar state above: `freeOnly` and
+  // `tod` are `const`s declared partway through this function, and reading one
+  // earlier is a temporal dead zone — render() threw on every keystroke.
+  // Hidden whenever a filter is on that the suggestion was never counted
+  // against: "tango" is offered on a promise of 151 listings, and with Free
+  // only ticked it lands on 5.
+  if($("qtip")) $("qtip").hidden = !!q || active.size > 0 || view === "venues"
+    || freeOnly || !!tod || audSel.size > 0;
   // Painted here and not beside the #qtip toggle above: `fixed` is a `let`
   // declared on the line above, and reading it earlier in the same function is
   // a temporal dead zone — render() threw on every keystroke.
-  $("qfix").hidden = !fixed;
-  if(fixed) $("qfix").innerHTML =
-    `<span aria-hidden="true">Nothing for <b>${esc(typed)}</b>. Showing <b>${esc(fixed.join(" "))}</b>.</span> `
-  + `<button type="button" aria-label="Search for ${esc(typed)} anyway">Search “${esc(typed)}” anyway</button>`;
+  // A correction over an empty page is not worth printing: it would be the
+  // third sentence on screen, and the other two already say nothing was found.
+  $("qfix").hidden = !fixed || !wide.length;
+  if(fixed && wide.length){
+    // Two different true sentences. "Nothing for bap" was printed in both
+    // cases, and in the case the thin trigger exists for it was false: bap
+    // finds three Jean-Baptiste listings, which the button next to it shows.
+    const shown = esc(fixed.words.join(" "));
+    const said = fixed.kept
+      ? `Showing <b>${shown}</b>. <b>${esc(typed)}</b> finds ${fixed.kept}.`
+      : `Nothing for <b>${esc(typed)}</b>. Showing <b>${shown}</b>.`;
+    // The button's accessible name must CONTAIN its visible text (WCAG 2.5.3),
+    // or speech control cannot act on what it says.
+    const label = fixed.kept ? `Show the ${fixed.kept} for ${typed}` : `Search ${typed} anyway`;
+    $("qfix").innerHTML = `<span>${said}</span> `
+      + `<button type="button">${esc(label)}</button>`;
+  }
   const base=audSel.size ? wide.filter(audOk) : wide;
   document.querySelectorAll("[data-aud]").forEach(el=>{
     const k=el.dataset.aud;
@@ -2378,8 +2511,14 @@ function render(){
   $("s-week").textContent=EVENTS.filter(e=>(showOnline||!e.online)&&
     (!freeOnly||e.free)&&overlaps(e,TODAY,w)).length;
   $("list-n").textContent = feed.length;
-  $("tally").textContent=(fixed?`Showing ${fixed.join(" ")}. Nothing matches ${typed}. `:"")
-    +`${feed.length} listing${feed.length===1?"":"s"}`+
+  // No correction prefix here any more. It was put in #tally, which is
+  // role="status", because #qfix's own sentence is aria-hidden and the phone's
+  // count was invisible — and the CSS fix in the same commit made that count
+  // visible, so the phone printed the correction twice, 40px apart. #qfix now
+  // carries the one visible copy and announces it itself.
+  $("tally").tabIndex = -1;
+  $("tally").textContent=
+    `${feed.length} listing${feed.length===1?"":"s"}`+
     (q?" · searching all towns and dates":
       (when==="pick"?` on ${fmtDay(from)}`:when?" in range":"")+
       (townSel.size===1?` · ${[...townSel][0]}`:townSel.size?` · ${townSel.size} towns`:""))+
@@ -2411,7 +2550,10 @@ function render(){
       oneDay ? (oneDay===TODAY ? "today" : oneDay===addDays(TODAY,1) ? "tomorrow" : "on "+fmtDay(oneDay))
       : when==="weekend" ? "this weekend" : "";
     const head = q
-      ? `Nothing here matches <b>${esc($("q").value.trim())}</b>.`
+      // The words actually searched, not the ones typed: with a correction in
+      // force the page read "Nothing here matches bap" over a list it had
+      // filtered by "bar".
+      ? `Nothing here matches <b>${esc(qUsed.length ? qUsed.join(" ") : $("q").value.trim())}</b>.`
       : `Nothing in <b>${esc(where)}</b>${whenTxt?" "+esc(whenTxt):""}${
           // Say which "who for" choice emptied the list, or it reads as if the
           // whole town had nothing on.
@@ -2676,15 +2818,19 @@ $("day").onchange=render;
 // "No, I meant what I typed." Remembers that exact query, however empty.
 $("qfix")?.addEventListener("click", ev => {
   if(!ev.target.closest("button")) return;
-  spellOff = $("q").value.trim();
+  spellOff = qwords($("q").value).join(" ");
   render();
 });
 $("qtip")?.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if(!b) return;
   active.clear(); syncCats();
   $("q").value = b.textContent.trim();
-  render();              // which hides this line, so nothing is left focused
-  // No .focus(): on a phone the keyboard would cover the results it just found.
+  render();              // which hides this line, taking the focused button
+  // Focus has to land somewhere: hiding the button sent a keyboard or
+  // screen-reader user back to the top of <body> with nothing announced. Not
+  // the search box — on a phone its keyboard would cover the results it just
+  // found — but the count, which is what they want to hear.
+  $("tally").focus({preventScroll: true});
 });
 $("when").onchange=()=>{
   // Open the calendar straight away, so "Pick a date…" is one step, not two.
@@ -3139,7 +3285,6 @@ $("maplist").addEventListener("click", ev => {
 // group out of 428, and that one was the comma split, which venues.py does.
 // Two copies in two languages is also how the two alias tables ended up
 // disagreeing about the Musée des Beaux-Arts.
-const VENUE_ROWS = JSON.parse(document.getElementById("venuedata").textContent);
 let VENUES = null, VENUE_BY_KEY = null, vnSort = "az", vnOpen = null;
 function buildVenues(){
   const named = new Map(VENUE_ROWS.map(v => [v.key, v]));
@@ -3154,7 +3299,12 @@ function buildVenues(){
     by.get(e.venueKey).events.push(e);
   });
   VENUES = [...by.values()].map(v => {
-    v.hay = words([v.name, v.town].join(" ")) + kindMarks(v.name, null);
+    // The tags of everything the place hosts, not just its name: passing null
+    // meant market's tag:"marche" and concerthall's tag:"concert" never fired
+    // here, so "brocante" found 124 listings on one tab and 2 venues on the
+    // other. A room that only ever holds brocantes reads as a market.
+    v.hay = words([v.name, v.town].join(" "))
+          + kindMarks(v.name, [...new Set(v.events.flatMap(tagsOf))]);
     v.events.sort((a,b) => (a.start < TODAY ? TODAY : a.start).localeCompare(b.start < TODAY ? TODAY : b.start) || (a.time || "99").localeCompare(b.time || "99"));
     return v;
   });
@@ -3162,7 +3312,7 @@ function buildVenues(){
 }
 function renderVenues(){
   if(!VENUES) buildVenues();
-  const qw = qwords($("q").value.trim()), q = qw.length;
+  const qw = qUsed, q = qw.length;
   const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free) && audOk(e);
   const list = VENUES.filter(v => (q ? qw.every(t => hits(v.hay, t)) : !townSel.size || townSel.has(v.town)))
     .map(v => ({v, evs: v.events.filter(pick)})).filter(x => x.evs.length);
@@ -3219,7 +3369,10 @@ function showView(v){
   $("mapwrap").hidden = !mapOn;
   $("venues").hidden = v !== "venues";
   document.querySelector(".feed").hidden = mapOn || v === "venues";
-  if(v === "venues") renderVenues();
+  // render(), not renderVenues(): the suggestion line's own hide rule lives in
+  // render, so switching tabs left "Try tango…" sitting above the venue grid,
+  // and once it did hide it stayed hidden back on the Events tab.
+  if(v === "venues") render();
   if(v === "runs") openRuns();
   keepPlace();
   if(!mapOn) return;
