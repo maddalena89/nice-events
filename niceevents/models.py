@@ -55,25 +55,36 @@ DISPLAY_CATEGORIES = {
 #   * "club" is only matched with context (clubbing / night club / club night),
 #     never bare — a bare "club" turned "CLUB DE LECTURE" (a book club) into a
 #     rave.
-_CATEGORY_RULES: list[tuple[str, str]] = [
+# Entries are (pattern, category), or (pattern, category, "cased") for the rare
+# rule that must see the text as it was written. Everything else is matched
+# against a lowercased, accent-stripped haystack.
+_CATEGORY_RULES: list[tuple] = [
     (r"vide[- ]grenier|brocante|braderie|bourse|vide[- ]dressing|vide[- ]maison|chiner", "brocante"),
     # "\bbal\b", not "bal\b": without the leading boundary it matched the end of
     # any word ending in those letters, and "Free English Conversation Club with
     # global people" was filed under Tango & dance because of "glo-BAL". Cymbal,
     # verbal and tribal were queued up behind it.
-    (r"\bmilonga|\btango|practica|\bbal\b|guinguette|salsa|bachata|kizomba|zouk|"
-     r"swing|lindy|charleston|balboa|danse|dance|soir[ée]es? latin|latino|latina", "danse"),
+    # Same family of fault as "bal", found six more times on 30 Dec 2026.
+    # "practica" caught "A Practical Approach", an autism support course; "dance"
+    # caught the tail of abondance, transcendance and correspondance. The
+    # lookbehind on dance is deliberately only "n" so Flashdance, dancefloor and
+    # breakdance all survive — it is the French -ndance ending that is wrong.
+    (r"\bmilonga|\btango|\bpractica\b|\bbal\b|guinguette|salsa|bachata|kizomba|zouk|"
+     r"swing|lindy|charleston|balboa|danse|(?<!n)dance|soir[ée]es? latin|latino|latina", "danse"),
     (r"exposition|\bexpo\b|vernissage|exhibition|galerie|\bgallery\b|rétrospective|"
      r"retrospective|collection permanente", "expo"),
     # Nightlife → Clubs & other. Kept separate from live music.
-    (r"\bdj\b|dj set|clubbing|night ?club|bo[iî]te de nuit|techno|\bhouse\b|\belectro\b|\brave\b|"
+    # "\btechno\b": bare "techno" filed "Digital Support in Valdeblore", a
+    # digital-help session at a mairie annexe, as nightlife, via "technology".
+    (r"\bdj\b|dj set|clubbing|night ?club|bo[iî]te de nuit|\btechno\b|\bhouse\b|\belectro\b|\brave\b|"
      r"after[\s-]?party|club night|soir[ée]e club|ap[ée]ro club|warehouse", "autre"),
     (r"concert|jazz|live music|musique live|orchestre|philharmoni|chorale|r[ée]cital|fanfare|"
      r"blues|reggae|lyrique|art lyrique|chant lyrique|festival de musique|"
      # English, for the sources that publish in it
      r"classical music|chamber music|symphony|big band|\bchoir\b|\brecital\b|"
      r"sonate|sonata|quatuor|quartet", "concert"),
-    (r"théâtre|theatre|spectacle|opéra|opera|ballet|one man show|one woman show|humour|cirque|"
+    # "\boperas?\b": bare "opera" is inside "opération" / "operation".
+    (r"théâtre|theatre|spectacle|\bop[ée]ras?\b|ballet|one man show|one woman show|humour|cirque|"
      r"danse contemporaine|stand.?up|\bcomedy\b|marionnette|\bpuppet|\bcircus\b|"
      r"caf[ée].?th[ée][âa]tre", "scene"),
     (r"visite guidée|visite|guided (tour|visit)|parcours patrimoine|balade", "visite"),
@@ -84,8 +95,19 @@ _CATEGORY_RULES: list[tuple[str, str]] = [
     # talks, a Ray Charles appreciation, a lecture on a Niçois watercolourist.
     # The genuinely commercial words stay here and are tested first, so
     # "Conférence startup" still lands in business; a talk on archives does not.
-    (r"networking|afterwork|startup|\bai\b|\bia\b|intelligence artificielle|"
-     r"tech\b|pitch|hackathon|business|entrepreneur|coworking|summit|forum|salon professionnel|webinar", "business"),
+    # Two words left this rule on 30 Dec 2026. The acronym moved to the cased
+    # rule below, because lowercased it matched the "ai" in "j'ai" and the
+    # Italian "ai" — a wedding fair, an art-dating night and two stand-up tours
+    # were filed as business. And bare "summit" is a mountain before it is a
+    # conference: three parties at Isola and Auron, plus "Chefs at the Summit"
+    # and "Valentine's Day at the Summit", were landing here.
+    (r"networking|afterwork|startup|intelligence artificielle|"
+     r"tech\b|pitch|hackathon|business|entrepreneur|coworking|forum|salon professionnel|webinar", "business"),
+    # Case-SENSITIVE, and it sits here so it keeps the business rule's priority.
+    # All 17 genuine AI events spell it in capitals; every false match was a
+    # lowercase function word. Marked "cased" and tested against text that has
+    # not been lowercased — see _COMPILED_RULES.
+    (r"\bAI\b|\bIA\b|\bAI/|\bGenAI\b", "business", "cased"),
     # Talks live with workshops. Both are someone standing up and explaining
     # something, so a reader looks in the same place for either.
     # "\bcours\b", not "cours\b": without the leading boundary "Parcours" matched,
@@ -102,7 +124,10 @@ _CATEGORY_RULES: list[tuple[str, str]] = [
     (r"expat|language exchange|échange linguistique|apéro|picnic|pique-nique|rencontre|"
      r"(?<!droit )(?<!aide )(?<!action )(?<!centre )(?<!sciences )(?<!economie )social|"
      r"hangout|jeux de société|board game|quiz|blind test", "social"),
-    (r"marché|market|fête|festa|foire|festin|procession|feu d'artifice|carnaval|carnival|"
+    # "(?<!salle des )fête": three blood-donation drives were filed under
+    # Brocantes & fêtes because they were held in a Salle des Fêtes, while the
+    # other 50 were not. The hall is not the event.
+    (r"marché|market|(?<!salle des )fête|festa|foire|festin|procession|feu d'artifice|carnaval|carnival|"
      r"transhumance|\bno[ëe]l\b|\bchristmas\b|village de no[ëe]l|f[ée]erie", "marche"),
     # Sport, named precisely. Three words used to drag in things that are not
     # sport at all (23 Sep 2026): "compétition" made a short-film festival's
@@ -115,7 +140,7 @@ _CATEGORY_RULES: list[tuple[str, str]] = [
      r"semi.?marathon|(?<!reads )\bmarathon\b(?!.{0,40}(?:reads|writing|film|series|coding))|"
      r"triathlon|régate|pétanque|yoga|running|natation|escalade|judo|karaté|taekwondo|"
      r"cyclisme|\bvtt\b|padel|aviron|\bvoile\b|water.?polo|"
-     r"self.?d[ée]fense|autod[ée]fense|arts martiaux|krav maga|boxe|fitness|pilates|"
+     r"self.?d[ée]fense|autod[ée]fense|arts martiaux|krav maga|\bboxe\b|fitness|pilates|"
      # English disciplines. Sport is the LAST rule, so anything that also reads as
      # a concert, a show or a workshop has already been claimed above; these only
      # catch what would otherwise fall into the catch-all.
@@ -141,7 +166,8 @@ def slugify(text: str) -> str:
 # too — otherwise 'fête' and 'marché' silently never match. Compiled once here
 # rather than trusting every rule author to remember.
 _COMPILED_RULES = [
-    (re.compile(strip_accents(pattern)), cat) for pattern, cat in _CATEGORY_RULES
+    (re.compile(strip_accents(rule[0])), rule[1], len(rule) > 2 and rule[2] == "cased")
+    for rule in _CATEGORY_RULES
 ]
 
 
@@ -200,11 +226,12 @@ def extra_categories(title: Optional[str], primary: str) -> list[str]:
     about 3% of events, and the common pairs are the right ones (exhibition plus
     guided visit, workshop plus dance).
     """
-    hay = strip_accents((title or "").lower())
+    kept = strip_accents(title or "")       # for the cased rules
+    hay = kept.lower()
     out: list[str] = []
-    for rx, cat in _COMPILED_RULES:
+    for rx, cat, cased in _COMPILED_RULES:
         c = "marche" if cat == "brocante" else cat      # same fold as the chips
-        if c != primary and c not in out and rx.search(hay):
+        if c != primary and c not in out and rx.search(kept if cased else hay):
             out.append(c)
     return out
 
@@ -218,9 +245,10 @@ def classify(*parts: Optional[str]) -> str:
     tab if you pour the whole description in here. Descriptions are for reading,
     not classifying.
     """
-    hay = strip_accents(" ".join(p for p in parts if p).lower())
-    for rx, cat in _COMPILED_RULES:
-        if rx.search(hay):
+    kept = strip_accents(" ".join(p for p in parts if p))   # for the cased rules
+    hay = kept.lower()
+    for rx, cat, cased in _COMPILED_RULES:
+        if rx.search(kept if cased else hay):
             return cat
     return "autre"
 

@@ -187,23 +187,38 @@ def cmd_scrape(args) -> int:
     # the fast submissions-only run must stay a couple of minutes, and one
     # lookup a second is the rule OpenStreetMap asks us to keep.
     if not getattr(args, "only", None):
+        # Its own connection. This block used to run on `conn` from the main
+        # `with` above, which closes at the end of that block — so every call
+        # raised "Cannot operate on a closed database", the except swallowed it
+        # as a one-line warning, and the scrape still reported success. Nothing
+        # was written to the places table between 5 October and 30 December
+        # 2026: more than half the pins on the map sit on the middle of a town
+        # because of it. The details block above always did this correctly.
         try:
             from . import geocode
-            cache = geocode.load(conn)
-            pairs = [(r["venue"], r["town"]) for r in conn.execute(
-                "SELECT DISTINCT venue, town FROM events "
-                "WHERE start >= date('now') AND venue IS NOT NULL AND venue <> '' "
-                "AND town <> 'Online'")]
-            towns = [r["town"] for r in conn.execute(
-                "SELECT DISTINCT town FROM events WHERE start >= date('now')")]
-            before = len(cache)
-            cache = geocode.lookup_towns(towns, cache)
-            cache = geocode.lookup_missing(pairs, cache, budget=120)
-            if len(cache) != before:
-                geocode.save(cache, conn)
-                print(f"  {len(cache) - before} new venue(s) placed on the map")
-        except Exception as e:                 # never let the map stop a scrape
-            log.warning("geocode: skipped (%s)", e)
+            with db.connect(args.db) as conn:
+                cache = geocode.load(conn)
+                pairs = [(r["venue"], r["town"]) for r in conn.execute(
+                    "SELECT DISTINCT venue, town FROM events "
+                    "WHERE start >= date('now') AND venue IS NOT NULL AND venue <> '' "
+                    "AND town <> 'Online'")]
+                towns = [r["town"] for r in conn.execute(
+                    "SELECT DISTINCT town FROM events WHERE start >= date('now')")]
+                before = len(cache)
+                cache = geocode.lookup_towns(towns, cache)
+                cache = geocode.lookup_missing(pairs, cache, budget=120)
+                if len(cache) != before:
+                    geocode.save(cache, conn)
+                    print(f"  {len(cache) - before} new venue(s) placed on the map")
+        except OSError as e:
+            # OpenStreetMap unreachable or slow. Genuinely fine to skip.
+            log.warning("geocode: skipped, network (%s)", e)
+        except Exception:
+            # Anything else is our own fault and must not be a quiet one-liner
+            # again. Still does not stop the scrape — events matter more than
+            # pins — but it prints, and the traceback goes to the log.
+            log.exception("geocode: FAILED")
+            print("  map lookup FAILED — see the log (events are unaffected)")
 
     if failures:
         print(f"\n  FAILED: {', '.join(failures)}")

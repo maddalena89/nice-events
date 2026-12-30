@@ -592,6 +592,16 @@ _CARD_STOP = set((
 _DASH_RE = re.compile(r"\s*[—–]\s*")
 
 
+# Forum markup from sources that never cleaned up after their old CMS.
+# _BBCODE_IMG eats the tag and everything to the closing tag or, when the source
+# truncated it and there is no closing tag, to the end — a dangling base64 blob
+# is not text a person should be shown.
+_BBCODE_IMG = re.compile(r"\[img[^\]]*\].*?(?:\[/img\]|$)", re.I | re.S)
+_BBCODE_TAG = re.compile(
+    r"\[/?(?:b|i|u|s|url|email|quote|code|list|size|font|center|color|\*)"
+    r"(?:=[^\]]*)?\]", re.I)
+
+
 def _tidy_text(t: str) -> str:
     """Fix the things scraped free text drags in: HTML entities (&quot;), fake-bold
     or fullwidth unicode (𝒅𝒊𝒎𝒂𝒏𝒄𝒉𝒆𝒔 -> dimanches), stray markdown bold markers
@@ -606,6 +616,13 @@ def _tidy_text(t: str) -> str:
     t = re.sub(r"\.{2,}", "…", t)
     t = t.replace("**", "").replace("__", "")
     t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", t)   # [label](url) -> label
+    # Old-style forum markup, which OpenAgenda passes through untouched. These
+    # printed literally on the site and inside the structured data Google reads:
+    # "[b]Concert du Nouvel An[/b] Un voyage musical…". The [img] rule goes
+    # first and takes the payload with it — five Menton events had a whole
+    # base64 PNG where the description should be, cut off mid-string.
+    t = _BBCODE_IMG.sub(" ", t)
+    t = _BBCODE_TAG.sub("", t)
     t = re.sub(r"#{1,6}\s*", "", t)                   # ## heading markers
     t = _DASH_RE.sub(" - ", t)
     return re.sub(r"\s+", " ", t).strip()
