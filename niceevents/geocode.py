@@ -160,8 +160,13 @@ def _ask(client: httpx.Client, q: str) -> Optional[tuple[float, float]]:
 
 
 def lookup_missing(pairs: list[tuple[str, str]], cache: dict,
-                   budget: int = 500, today: Optional[date] = None) -> dict:
-    """Fill in every (venue, town) the cache does not know yet. Returns the cache."""
+                   budget: int = 500, today: Optional[date] = None,
+                   deadline: Optional[float] = None, clock=time.monotonic) -> dict:
+    """Fill in every (venue, town) the cache does not know yet. Returns the cache.
+
+    `deadline` is a reading of `clock` after which no further venue is asked
+    about (RUN_LIMIT_S in run.py). A venue that was not asked about is not
+    recorded as missing, so it is still due the next night."""
     today = today or date.today()
     todo = []
     for venue, town in pairs:
@@ -179,6 +184,9 @@ def lookup_missing(pairs: list[tuple[str, str]], cache: dict,
     try:
         with httpx.Client(headers={"User-Agent": UA}, timeout=20.0) as client:
             for i, (k, venue, town) in enumerate(todo[:budget]):
+                if deadline is not None and clock() >= deadline:
+                    log.info("geocode: out of time, %d venue(s) left for another night", len(todo) - i)
+                    break
                 hit = None
                 for q in _variants(venue, town):
                     try:
@@ -198,9 +206,12 @@ def lookup_missing(pairs: list[tuple[str, str]], cache: dict,
     return cache
 
 
-def lookup_towns(towns: list[str], cache: dict, today: Optional[date] = None) -> dict:
+def lookup_towns(towns: list[str], cache: dict, today: Optional[date] = None,
+                 deadline: Optional[float] = None, clock=time.monotonic) -> dict:
     """A point for each town itself, so an event with no findable venue still has
-    a dot — drawn as approximate, because it only says "somewhere in Vence"."""
+    a dot — drawn as approximate, because it only says "somewhere in Vence".
+
+    `deadline` works as in lookup_missing: no town is asked about after it."""
     today = today or date.today()
     todo = [t for t in dict.fromkeys(towns)
             if t and t.lower() != "online" and cache.get(_key("", t), {}).get("lat") is None]
@@ -209,7 +220,10 @@ def lookup_towns(towns: list[str], cache: dict, today: Optional[date] = None) ->
     log.info("geocode: %d town centre(s) to look up", len(todo))
     try:
         with httpx.Client(headers={"User-Agent": UA}, timeout=20.0) as client:
-            for town in todo:
+            for i, town in enumerate(todo):
+                if deadline is not None and clock() >= deadline:
+                    log.info("geocode: out of time, %d town(s) left for another night", len(todo) - i)
+                    break
                 q = "Monaco" if town.lower() == "monaco" else f"{town}, Alpes-Maritimes, France"
                 try:
                     hit = _ask(client, q)

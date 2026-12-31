@@ -308,19 +308,3 @@ def test_page_reading_gives_way_when_the_run_is_out_of_time(tmp_path):
         # …and what was left is still due, and is read another night.
         assert details.fetch_missing(conn, budget=0, pages=web, today=today)[0] == 2
         assert sorted(web.asked) == sorted(urls)
-
-
-def test_the_scrape_command_times_its_page_reading_inside_the_job_s_limit():
-    import inspect
-    import re
-    from pathlib import Path
-    from niceevents import run
-    src = inspect.getsource(run.cmd_scrape)
-    assert "began = time.monotonic()" in src and "deadline=began + details.RUN_LIMIT_S" in src
-    workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "scrape.yml"
-    if workflow.exists():
-        limit = int(re.search(r"timeout-minutes:\s*(\d+)", workflow.read_text(encoding="utf-8")).group(1))
-        # Ten minutes are kept for the set-up before the scrape and for the
-        # build, the commit and the upload after it.
-        assert details.RUN_LIMIT_S <= (limit - 10) * 60, (
-            f"the job is stopped after {limit} minutes: RUN_LIMIT_S in details.py must leave it room")

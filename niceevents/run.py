@@ -25,6 +25,21 @@ from .scrapers import REGISTRY
 
 log = logging.getLogger("niceevents")
 
+#: Optional work stops once the scrape command has been going this long
+#: (seconds). Two steps at the end of a run are optional, and both give way:
+#: reading event pages (details.py) and finding where a venue is (geocode.py).
+#:
+#: GitHub stops the nightly job after 60 minutes (timeout-minutes in
+#: .github/workflows/scrape.yml). A stopped job publishes nothing and saves
+#: nothing, so the next night starts from the same place and is stopped again:
+#: the site would quietly stop updating.
+#:
+#: The sources themselves take 37 to 39 minutes. On 31 Dec 2026 two runs took
+#: 52: 250 pages read for their descriptions added about five and a half
+#: minutes, and 117 map lookups added about six and a half. Neither has to
+#: happen on a given night, and both pick up where they stopped.
+RUN_LIMIT_S = 48 * 60
+
 
 def _load_proxy_from_supabase() -> None:
     """Pick up the scrape proxy from Supabase so no workflow edit is needed.
@@ -68,7 +83,7 @@ def _setup_logging(verbose: bool) -> None:
 
 
 def cmd_scrape(args) -> int:
-    began = time.monotonic()            # the page reading at the end is timed from here
+    deadline = time.monotonic() + RUN_LIMIT_S       # for the optional work at the end
     _load_proxy_from_supabase()
     log.info("scrape start · proxy %s", "ON" if os.environ.get("SCRAPER_PROXY") else "off")
     names = args.only or list(REGISTRY)
@@ -182,7 +197,7 @@ def cmd_scrape(args) -> int:
                 details.prune(conn)
                 # Optional work, so it stops when the run is short of time: a
                 # job that GitHub stops at its limit publishes nothing at all.
-                read, hits = details.fetch_missing(conn, deadline=began + details.RUN_LIMIT_S)
+                read, hits = details.fetch_missing(conn, deadline=deadline)
             print(f"  {read} event page(s) read for a time, {hits} had one")
         except Exception as e:                 # never let this stop a scrape
             log.warning("details: skipped (%s)", e)
@@ -208,12 +223,19 @@ def cmd_scrape(args) -> int:
                     "AND town <> 'Online'")]
                 towns = [r["town"] for r in conn.execute(
                     "SELECT DISTINCT town FROM events WHERE start >= date('now')")]
-                before = len(cache)
-                cache = geocode.lookup_towns(towns, cache)
-                cache = geocode.lookup_missing(pairs, cache, budget=120)
-                if len(cache) != before:
+                # Each lookup puts a new entry in the cache, so comparing with a
+                # copy says what was looked up. Counting the entries did not:
+                # a venue that was missed before and is asked about again keeps
+                # its key, so a night with only those saved nothing and asked
+                # the same questions again the next night.
+                before = dict(cache)
+                cache = geocode.lookup_towns(towns, cache, deadline=deadline)
+                cache = geocode.lookup_missing(pairs, cache, budget=120, deadline=deadline)
+                asked = [k for k, v in cache.items() if before.get(k) is not v]
+                if asked:
                     geocode.save(cache, conn)
-                    print(f"  {len(cache) - before} new venue(s) placed on the map")
+                    placed = sum(1 for k in asked if cache[k].get("lat") is not None)
+                    print(f"  {placed} new venue(s) placed on the map, {len(asked) - placed} not found")
         except OSError as e:
             # OpenStreetMap unreachable or slow. Genuinely fine to skip.
             log.warning("geocode: skipped, network (%s)", e)

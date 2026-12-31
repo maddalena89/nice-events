@@ -66,17 +66,6 @@ HOST_GIVE_UP = 4
 DESC_BUDGET = 250
 #: A page that had no description is looked at again after this long.
 DESC_RETRY_DAYS = 30
-#: No page is read once the run has been going this long (seconds, counted
-#: from the start of the scrape command).
-#:
-#: GitHub stops the nightly job after 60 minutes (timeout-minutes in
-#: .github/workflows/scrape.yml). A stopped job publishes nothing and saves
-#: nothing, so the next night starts from the same place and is stopped again:
-#: the site would quietly stop updating. Reading pages is the one part of a
-#: run that can wait for another night, so it is the part that gives way.
-#: The first run with DESC_BUDGET scraped for 52 minutes against the usual 43
-#: and finished six minutes from the limit (31 Dec 2026).
-RUN_LIMIT_S = 48 * 60
 #: Sites whose event pages pages.py can read a description from. Not every
 #: host in HOSTS: Eventbrite and the Département answer automated readers
 #: with a refusal often enough that they are only read when a time is missing,
@@ -475,8 +464,8 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
     for a description. Returns (pages read, pages with a time).
 
     `deadline` is a reading of `clock` after which no further page is asked
-    for (see RUN_LIMIT_S). What is left is read another night: nothing is
-    recorded for a page that was not read, so it stays due."""
+    for (RUN_LIMIT_S in run.py). What is left is read another night: nothing
+    is recorded for a page that was not read, so it stays due."""
     today = today or date.today()
     cache = load(conn)
     rows = conn.execute(
