@@ -336,3 +336,93 @@ def test_a_main_clause_still_stops_cleanly():
             "pour retrouver enfin le goût des choses simples et de la lenteur dans un village perché")
     out = S._shorten(text, 150)
     assert not out.endswith("…") and out.endswith("ses habitudes")
+
+
+# ---- 31 December 2026, second pass: what the first version of summary() got
+# ---- worse than the page it replaced, each from a listing that showed it ----
+
+def test_a_text_that_fits_is_shown_whole():
+    # The booking sentence was dropped and took the address with it.
+    text = "Thursday, 7:30 p.m. Place Marinoni. Complimentary wine and hot chocolate."
+    assert D.summary(text) == text
+
+
+def test_the_summary_still_starts_at_the_first_sentence_that_describes():
+    text = "Evènement organisé par l'association Tigre Tango. Cabaret tango avec orchestre et bal."
+    assert D.summary(text) == "Cabaret tango avec orchestre et bal."
+
+
+def test_a_question_is_a_sentence_not_a_keyword_list():
+    text = "Vous débutez en informatique ? Cet atelier est fait pour vous."
+    assert D.summary(text) == text
+    assert not D.is_weak("Vous débutez en informatique ?")
+    assert D.is_weak("4 shots.")
+
+
+def test_a_few_short_sentences_are_not_cut_down_to_the_first():
+    text = ("4 bars in Nice Old Town. 4 shots. VIP entry. One unforgettable French Riviera night. "
+            "Join the best pub crawl on the Riviera with our local guides and meet travellers from all "
+            "over the world tonight.")
+    assert D.summary(text) == "4 bars in Nice Old Town. 4 shots. VIP entry. One unforgettable French Riviera night."
+
+
+def test_a_sentence_exactly_as_long_as_the_line_loses_its_stop_not_its_end():
+    text = ("Le Lab'Oratoire est un atelier de recherche vocale ouvert à tous les curieux, débutants ou "
+            "confirmés, pour explorer sa voix en groupe et sans jugement.")
+    assert len(text) == D.SUMMARY + 1
+    assert D.summary(text) == text[:-1]
+
+
+def test_a_label_gets_no_full_stop_and_a_sentence_gets_one():
+    assert D.finish("Concert Funk") == "Concert Funk"
+    assert D.finish("Comédie / Café-théâtre / Boulevard") == "Comédie / Café-théâtre / Boulevard"
+    assert D.finish("Un sacre du printemps à couper le souffle") == "Un sacre du printemps à couper le souffle."
+    assert D.finish("Jeux, ateliers créatifs,") == "Jeux, ateliers créatifs"
+    assert D.finish('Il a dit "non !"') == 'Il a dit "non !"'
+
+
+def test_a_closing_quote_stays_with_its_sentence():
+    assert D.sentences('Hi all. "Registration required !" Then we walk.') == [
+        "Hi all.", '"Registration required !"', "Then we walk."]
+
+
+def test_a_heading_on_its_own_line_is_not_the_summary():
+    text = ("Le Cirque Phénix\nLa Chine a inventé les arts de l’acrobatie il y a 5000 ans. Aujourd’hui, le "
+            "Cirque Phénix et Alain M. Pacherie présentent la nouvelle création des Étoiles du Cirque de "
+            "Pékin, un spectacle pour toute la famille.")
+    assert D.summary(text) == "La Chine a inventé les arts de l’acrobatie il y a 5000 ans."
+
+
+def test_markdown_escapes_and_invisible_blanks_go():
+    raw = "Learn to sail\\\\\\\\Bring a hat\\- and water\\.\u2800\u2800 See you there"
+    assert D.clean(raw) == "Learn to sail\nBring a hat- and water. See you there"
+
+
+def test_a_listing_card_picked_up_whole_is_not_a_description():
+    raw = "Saint-Martin-Vésubie Le Parcours du Petit Alpiniste Add to bookmarks ? 08 November 2026 Ma"
+    assert D.clean(raw) == ""
+
+
+def test_a_producer_named_in_front_of_the_first_sentence_goes():
+    raw = "Présenté par ASECA PROD Claude François, l'idole de toute une génération, revit sur scène."
+    assert D.clean(raw) == "Claude François, l'idole de toute une génération, revit sur scène."
+    # Not a company: the sentence stays as it is.
+    kept = "Présenté par les élèves du conservatoire, ce concert clôt la saison."
+    assert D.clean(kept) == kept
+
+
+def test_an_english_price_line_is_about_getting_in():
+    assert D.is_weak("Price: EUR 50")
+    assert not D.is_weak("The price of fame is the subject of this play.")
+
+
+def test_a_shouted_line_with_elisions_comes_down_and_acronyms_stay_up():
+    assert D._unshout("LA FORMATION A L'ERE DE L'IA") == "La formation a l'ere de l'IA"
+    assert D._unshout("ONE-MAN-SHOW DE JEAN-LUC") == "One-man-show de jean-luc"
+
+
+def test_says_more_is_what_decides_whether_a_page_has_something_to_open():
+    line = "Cabaret tango avec orchestre et bal."
+    assert not D.says_more(line, line)
+    assert not D.says_more(line + " ", line.rstrip("."))
+    assert D.says_more(line + " La soirée commence par un cours pour débutants.", line)

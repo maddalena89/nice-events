@@ -28,6 +28,13 @@ What counts as a gap is deliberately narrow, so the numbers mean something:
   link   no page to check the details on.
   price  neither a price nor "free". Reported, but never listed under `soon`:
          most sources simply do not publish it, so it is the normal case.
+
+Since 31 Dec 2026 it also counts descriptions, the same way and for the same
+reason: a source that stops publishing them should show up as a number with a
+name on it. Under `descriptions`: `without` is a listing with no line under
+its title at all, `full` is how many have a longer text to open
+(descriptions.json); each source's row carries the same two. Neither puts a
+listing on the `soon` list.
 """
 from __future__ import annotations
 
@@ -56,10 +63,13 @@ def gaps(e: dict) -> list[str]:
     return out
 
 
-def report(events: list[dict], today: Optional[date] = None) -> dict:
+def report(events: list[dict], today: Optional[date] = None,
+           descriptions: Optional[dict] = None) -> dict:
     today = today or date.today()
     horizon = (today + timedelta(days=SOON_DAYS)).isoformat()
     total = {"time": 0, "venue": 0, "link": 0, "price": 0}
+    descriptions = descriptions or {}
+    no_line = with_full = 0
     by_source: dict[str, dict] = {}
     soon: list[dict] = []
     complete = 0
@@ -70,11 +80,18 @@ def report(events: list[dict], today: Optional[date] = None) -> dict:
         if not chase:
             complete += 1
         src = (e.get("source") or "unknown").split(":")[0]
-        row = by_source.setdefault(src, {"events": 0, "time": 0, "venue": 0, "link": 0, "price": 0})
+        row = by_source.setdefault(src, {"events": 0, "time": 0, "venue": 0, "link": 0, "price": 0,
+                                         "description": 0, "full": 0})
         row["events"] += 1
         for x in g:
             total[x] += 1
             row[x] += 1
+        if not e.get("note"):
+            no_line += 1
+            row["description"] += 1
+        if e.get("fingerprint") in descriptions:
+            with_full += 1
+            row["full"] += 1
         if chase and e["start"] <= horizon and (e.get("end") or e["start"]) >= today.isoformat():
             soon.append({
                 "title": e.get("title", ""), "start": e["start"], "town": e.get("town", ""),
@@ -87,6 +104,9 @@ def report(events: list[dict], today: Optional[date] = None) -> dict:
         "events": len(events),
         "complete": complete,
         "missing": total,
+        # Kept out of `missing` on purpose: that block is the four gaps a
+        # reader feels on the row, and other tools read it by name.
+        "descriptions": {"with": len(events) - no_line, "without": no_line, "full": with_full},
         "by_source": dict(sorted(by_source.items(), key=lambda kv: -kv[1]["events"])),
         "soon_days": SOON_DAYS,
         "soon": soon,
@@ -98,4 +118,7 @@ def summary(rep: dict) -> str:
     m, n = rep["missing"], rep["events"]
     return (f"  {rep['complete']} of {n} listings have a time, a venue and a link; "
             f"missing: time {m['time']}, venue {m['venue']}, link {m['link']} "
-            f"({len(rep['soon'])} of them in the next {rep['soon_days']} days)")
+            f"({len(rep['soon'])} of them in the next {rep['soon_days']} days)\n"
+            f"  {rep['descriptions']['with']} of {n} have a description, "
+            f"{rep['descriptions']['full']} a longer text to open; "
+            f"{n - m['price']} say what they cost")

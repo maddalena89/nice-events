@@ -101,3 +101,45 @@ def test_no_venue_is_left_alone():
     events = [_ev(None), _ev("")]
     assert canonicalise(events) == 0
     assert "address" not in events[0]
+
+
+# ---- 31 December 2026: the audit ----
+
+def test_a_street_run_on_behind_a_building_is_lifted_out():
+    from niceevents import venues
+    # Ten listings read "Auditorium Joseph Raybaud Place de la République".
+    for raw, name, street in [
+        ("Auditorium Joseph Raybaud Place de la République", "Auditorium Joseph Raybaud", "place de la République"),
+        ("Villa Kérylos Impasse Gustave Eiffel", "Villa Kérylos", "impasse Gustave Eiffel"),
+        ("Espace Namouna Promenade des Arts", "Espace Namouna", "promenade des Arts"),
+        ("Hôtel Negresco Promenade des Anglais", "Hôtel Negresco", "promenade des Anglais"),
+    ]:
+        assert venues.clean(raw, "Nice") == (name, street), raw
+
+
+def test_a_square_that_is_the_venue_stays_whole():
+    from niceevents import venues
+    # "Place" opens as many names as it ends: only a building in front of it
+    # makes it an address.
+    for raw in ("Place Masséna", "Promenade du Paillon", "Cours Saleya", "Théâtre de la Place",
+                "Jardin Albert 1er et Place Masséna", "Bar Promenade des Arts"):
+        assert venues.clean(raw, "Nice") == (raw, None), raw
+
+
+def test_a_name_the_alias_table_knows_is_never_taken_apart():
+    from niceevents import venues
+    assert venues.clean("Palais des Expos Parvis de l'Europe", "Nice") == ("Palais des Expositions", None)
+    # A mall whose own name has "Promenade" in it.
+    mall = "Centre commercial Shopping Promenade Riviera"
+    assert venues.clean(mall, "Cagnes-sur-Mer") == (mall, None)
+
+
+def test_a_postcode_or_a_seating_code_is_not_a_venue():
+    from niceevents import venues
+    assert venues.clean("06700", "Saint-Laurent-du-Var") == (None, None)
+    assert venues.clean("CORSO_TRIBUNE", "Menton") == (None, None)
+    rows = [{"venue": "06700", "town": "Saint-Laurent-du-Var"}, {"venue": "CORSO_TRIBUNE", "town": "Menton"},
+            {"venue": "Le 109", "town": "Nice"}]
+    venues.canonicalise(rows)
+    assert "venue" not in rows[0] and "venue" not in rows[1]
+    assert rows[2]["venue"] == "Le 109"          # digits in a real name are fine

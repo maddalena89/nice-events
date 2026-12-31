@@ -134,7 +134,7 @@ def _category(title: str, kw: str, venue: Optional[str], desc: str, full: str = 
         return next((c for c in (classify(x) for x in parts if x) if c != "autre"), "autre")
 
     cat = first(title.split(" @ ")[0], kw)
-    kind = stage_or_concert(f"{desc}\n{full}") if (full or desc) else None
+    kind = stage_or_concert(f"{title}\n{desc}\n{full}") if (full or desc) else None
     # Nothing a box office sells is a meetup, a market or a networking evening,
     # whatever word its title tripped on ("…jamais rencontré Jacques Higelin").
     if ticketed and cat in ("social", "marche", "business", "atelier"):

@@ -193,6 +193,22 @@ _CAMEL_OK = frozenset(_fold(w) for w in """
 """.split())
 
 _MD_LINK = re.compile(r"\[([^\]]{1,200})\]\((?:https?://|www\.)[^)\s]+\)")
+#: Blanks that are not spaces: zero-width joiners, the byte-order mark, and the
+#: braille and hangul fillers people paste in to force an empty line.
+_BLANKS = re.compile("[\u200b-\u200f\u2060\ufeff\u2800\u3164\u00ad]")
+#: What the page around a listing says, picked up by a scraper that read one
+#: element too many: "Saint-Martin-Vésubie Le Parcours du Petit Alpiniste Add
+#: to bookmarks ? 08 November 2026 Ma".
+_CHROME = re.compile(r"add to bookmarks|ajouter aux favoris|share on (?:facebook|twitter|x)\b", re.I)
+#: "Présenté par ASECA PROD Claude François, l'idole…": the producer, named in
+#: front of the first sentence with nothing between them. Every word of the
+#: name has a capital and the last one says what kind of company it is, which
+#: is what keeps "présenté par les élèves du conservatoire" whole.
+_PRODUCER_LEAD = re.compile(
+    r"^\s*(?i:pr[ée]sent[ée]e?s? par|produite?s? par|une production)\s+"
+    r"(?:[A-ZÀ-Ý0-9][\w&'’.\-]*\s+){0,5}?"
+    r"(?:PROD(?:UCTIONS?)?|Prod(?:uctions?)?|SPECTACLES|Spectacles|EVENTS?|Events?|"
+    r"LIVE|Live|ENTERTAINMENT|Entertainment|MUSIC|Music)\b[\s.,:;–-]*")
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]«»\"]+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 #: What is left in front of a link once the link is gone: "Renseignements et
@@ -391,8 +407,10 @@ def _md_link(m: re.Match) -> str:
 
 def _line(raw: str, full: bool = True) -> str:
     s = _site()
+    raw = _BLANKS.sub(" ", raw)
+    raw = re.sub(r"\\+(?=[^\w\s]|$)", "", raw).replace("\\", " ")     # "\-", "\."
     t = s._tidy_text(_MD_LINK.sub(_md_link, raw))
-    if not t:
+    if not t or _CHROME.search(t):
         return ""
     t = _FENCE.sub("", t)
     t = _NAV.sub("", t)
@@ -427,24 +445,39 @@ def _line(raw: str, full: bool = True) -> str:
 _ROMAN = frozenset("II III IV VI VII VIII IX XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI".split())
 
 
+#: Acronyms a shouted line keeps, on top of site._KEEP_CAPS.
+_ACRONYMS = frozenset("IA AI CUM TNN OGC UCA EFS OMNS MJC CCAS PMR ADN".split())
+
+
 def _unshout(t: str) -> str:
     """Sentence case for a shouted line. A title gets a capital on each word
     (site._deshout); a sentence gets one at the start and after a stop.
     Acronyms keep theirs. A name inside the line loses its capital, which is
-    the price: there is no telling NICE the town from NICE the adjective."""
+    the price: there is no telling NICE the town from NICE the adjective.
+
+    Word by word would leave "L'ERE DE L'IA" as it was, because "L'ERE" is
+    not all letters; so each side of an apostrophe or a hyphen is taken on
+    its own, and the acronym after the elision still stands: "l'ere de l'IA".
+    """
     s = _site()
+
+    def keep(core: str) -> bool:
+        return (not core.isalpha() or core.upper() in s._KEEP_CAPS or core.upper() in _ACRONYMS
+                or core in _ROMAN or (2 <= len(core) <= 5 and not s._VOWEL_RE.search(core)))
+
     out, start = [], True
     for word in t.split(" "):
-        core = word.strip(".,!?:;\"'()[]«»…")
-        keep = (not core.isalpha() or core.upper() in s._KEEP_CAPS or core in _ROMAN
-                or (len(core) <= 5 and not s._VOWEL_RE.search(core)))
-        if not keep:
-            word = word.lower()
-            if start:
-                i = next((j for j, ch in enumerate(word) if ch.isalpha()), None)
-                if i is not None:
-                    word = word[:i] + word[i].upper() + word[i + 1:]
-        if core:
+        pieces = re.split(r"(['’\-])", word)
+        for i, piece in enumerate(pieces):
+            core = piece.strip(".,!?:;\"()[]«»…")
+            if core and not keep(core):
+                pieces[i] = piece.lower()
+        word = "".join(pieces)
+        if start:
+            j = next((k for k, ch in enumerate(word) if ch.isalpha()), None)
+            if j is not None and word[j].islower():
+                word = word[:j] + word[j].upper() + word[j + 1:]
+        if word.strip(".,!?:;\"'()[]«»…"):
             start = word[-1:] in ".!?…"
         out.append(word)
     return " ".join(out)
@@ -538,10 +571,14 @@ def clean(text: Optional[str], title: str = "", source: str = "", credit: bool =
     (see strip_credit). `source` only matters for the one feed that welds its
     words together."""
     raw = _html.unescape(str(text or ""))        # "====&gt;" is an arrow too
+    raw = _BLANKS.sub(" ", raw)
+    # Markdown as Meetup exports it: "\\" is a line break, "\-" a hyphen.
+    raw = re.sub(r"\\{2,}", "\n", raw)
     if not raw.strip():
         return ""
     if source == "openagenda":
         raw = _unweld(raw)
+    raw = _PRODUCER_LEAD.sub("", raw, count=1)
     # Line breaks a scraper flattened, put back in front of what plainly began
     # a line: an arrow, or a field name in capitals ("LIEU :", "TARIF :").
     raw = re.sub(r"\s*(?:={2,}>|=>)\s*", "\n", raw)
@@ -601,6 +638,7 @@ _WEAK = re.compile(
     r"(?:sur\s+)?(?:inscription|r[ée]servation)s?\b"
     r"|(?:gratuit|entr[ée]e\s+(?:libre|gratuite)|acc[èe]s\s+libre|free\s+(?:entry|admission))\b"
     r"|tarifs?\b|prix\s*(?::|libre|\d)|billetterie\b|billets?\b|tickets?\b|paf\b"
+    r"|(?:price|cost|fee|entry|admission)s?\s*:"
     r"|registration\b|rsvp\b|please\s+(?:register|rsvp|note)\b|doors?\s+(?:open|at)\b"
     r"|ouverture des portes\b|dur[ée]e\s*:|r[ée]alis[ée]e?s? par\b"
     r"|attention\b|important\b|nb\b|note\s*:|infos?\s*:|informations?\b|rappel\b"
@@ -622,7 +660,7 @@ _ADDRESS = re.compile(
     r"\b(?:rue|avenue|av\.|boulevard|bd|place|chemin|route|quai|promenade|all[ée]e|impasse|"
     r"street|road)\b.{0,60}\b(?:0[1-9]|[1-8]\d|9[0-5])\d{3}\b", re.I)
 
-_SENT_END = re.compile(r"(?<=[.!?…])[\"»”)]?\s+(?=[A-ZÀ-ÝŒÆ«\"“(\d])")
+_SENT_END = re.compile(r"(?:(?<=[.!?…])|(?<=[.!?…][\"»”)]))\s+(?=[A-ZÀ-ÝŒÆ«\"“(\d])")
 _ABBREV_END = re.compile(
     r"(?:\b(?:M|Mme|Mlle|Dr|St|Ste|etc|av|bd|ex|env|cf|vs|No|vol|tél|tel|J\.-C)|\b[A-Z])\.$")
 
@@ -658,44 +696,102 @@ def is_weak(sentence: str) -> bool:
         return True
     if _ADDRESS.search(t) and words <= 18:
         return True
+    # lead.says_nothing is a test for a keyword list ("Concert Funk"), and it
+    # calls any six words without a joining word a list. "Vous débutez en
+    # informatique ?" is a sentence: the organiser ended it. So a line with
+    # its own stop is only empty at two words or fewer ("4 shots.").
+    bare = t.strip(" .!?…")
+    if t.rstrip()[-1:] in ".!?…":
+        return len(bare.split()) <= 2
     from . import lead
-    return lead.says_nothing(t.strip(" .!?…"))
+    return lead.says_nothing(bare)
 
 
 def _candidates(text: Optional[str]) -> list[tuple[str, bool]]:
     """(sentence, is it weak) for every sentence that survives cleaning."""
     out: list[tuple[str, bool]] = []
-    for raw in sentences(text or ""):
-        s = _line(raw, full=False)
-        if not s:
-            continue
-        # A few words in capitals with nothing after them on the line: a heading.
-        heading = _shouted(raw) and len(raw.split()) <= 8
-        out.append((s, heading or is_weak(s)))
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    for i, ln in enumerate(lines):
+        sents = sentences(ln)
+        for raw in sents:
+            s = _line(raw, full=False)
+            if not s:
+                continue
+            # A few words in capitals with nothing after them on the line, or
+            # a few words on a line of their own above the text: a heading.
+            heading = _shouted(raw) and len(raw.split()) <= 8
+            if len(sents) == 1 and i < len(lines) - 1 and len(raw.split()) <= 4 \
+                    and raw[-1] not in ".!?…":
+                heading = True
+            out.append((s, heading or is_weak(s)))
     return out
 
 
-def summary(text: Optional[str], limit: int = SUMMARY) -> str:
-    """The one line under a title: the first sentence that says what the event
-    is, and the next ones for as long as they fit.
+def _closed(t: str) -> bool:
+    return t[-1] in ".!?…" or (len(t) > 1 and t[-1] in "\"»”)" and t[-2] in ".!?…")
 
-    Never a rewrite. If every sentence is about booking, the first of those is
-    still better than an empty row, so it is used."""
+
+def _run(parts: list[str]) -> str:
+    """Sentences as one line, a full stop between two that have none."""
+    out = ""
+    for p in parts:
+        if out and not _closed(out):
+            out += "."
+        out = f"{out} {p}".strip()
+    return out
+
+
+def finish(text: str, limit: Optional[int] = None) -> str:
+    """One way to end a line. A sentence ends on a full stop; a label does not
+    ("Concert Funk"); nothing ends on a comma or a colon.
+
+    Six words is where a label stops and a sentence starts, near enough: of
+    the 1,634 lines on the site on 31 Dec 2026, the ones under six words were
+    genres and names, and half the longer ones had a stop and half had not.
+    """
+    t = (text or "").strip().rstrip(" ,;:·-–—")
+    if not t or _closed(t) or len(t.split()) < 6:
+        return t
+    return t if limit and len(t) + 1 > limit else t + "."
+
+
+_THIN = 60
+
+
+def summary(text: Optional[str], limit: int = SUMMARY) -> str:
+    """The one line under a title.
+
+    It starts at the first sentence that says what the event is: a sentence
+    about booking, about who organised it, or a heading, is no place to start.
+    From there, everything that is left when it all fits. When it does not,
+    the next sentences for as long as they too describe the event and fit.
+
+    Never a rewrite. If every sentence is about booking, they are still better
+    than an empty row, so they are used as they come."""
     cands = _candidates(text)
     if not cands:
         return ""
+    nothing_better = all(weak for _, weak in cands)
     start = next((i for i, (_, weak) in enumerate(cands) if not weak), 0)
+    whole = _run([s for s, _ in cands[start:]])
+    if len(whole.rstrip(".")) <= limit:
+        return finish(whole if len(whole) <= limit else whole.rstrip("."), limit)
     out = cands[start][0]
-    more = cands[start + 1:]
-    if out[-1] not in ".!?…" and more:
-        out += "."
-    for nxt, weak in more:
-        if weak or len(out) + 1 + len(nxt) > limit:
+    for nxt, weak in cands[start + 1:]:
+        # Under this many characters there is not yet a line worth stopping
+        # on: "4 bars in Nice Old Town." was all that was left of a bar crawl.
+        thin = len(out) < _THIN
+        if weak and not nothing_better and not thin:
             break
-        out = f"{out} {nxt}"
-        if out[-1] not in ".!?…":
-            out += "."
-    return _site()._shorten(out.strip(), limit)
+        more = _run([out, nxt])
+        if len(more.rstrip(".")) > limit:
+            if thin:
+                out = more              # the cut falls inside the next sentence
+            break
+        out = more
+    if len(out) > limit and len(out.rstrip(".")) <= limit:
+        out = out.rstrip(".")
+    return finish(_site()._shorten(out.strip(), limit), limit)
 
 
 def has_substance(text: Optional[str]) -> bool:
@@ -715,12 +811,23 @@ def same_opening(note: str, full: str) -> bool:
     return a[:40] in b or a[-40:] in b or a[third: third + 40] in b
 
 
+def says_more(full: str, line: str) -> bool:
+    """True when the long text is worth opening: it holds something the line
+    under the title does not already say."""
+    a, b = _key(full), _key(line.rstrip("…"))
+    return bool(a) and len(a) > len(b) + 12 and a != b
+
+
 def join(note: str, full: str) -> str:
     """The event page's text: the source's short blurb, then its long text,
-    unless the first is only the start of the second."""
+    unless the first is only the start of the second. A blurb that is only
+    about booking goes after the text, not in front of it: it is worth
+    keeping, and it is not how a description starts."""
     note, full = (note or "").strip(), (full or "").strip()
     if not full:
         return note
     if not note or same_opening(note, full):
         return full
+    if not has_substance(note):
+        return f"{full}\n{note}"
     return f"{note}\n{full}"

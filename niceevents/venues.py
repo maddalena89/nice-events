@@ -58,6 +58,22 @@ _NUMBERED = re.compile(
 _UNNUMBERED = re.compile(
     r"\s+(?:Boulevard|[Bb]v?d\.?|Avenue|[Aa]v\.|Rue|Quai|Chemin|Route|All[ée]es?)\s+\S", )
 
+#: Street words that are also the first word of many a place's own name:
+#: "Place Masséna", "Promenade du Paillon", "Esplanade Kennedy" are venues.
+#: So these only end a name when what stands before them plainly is a
+#: building: "Auditorium Joseph Raybaud Place de la République" (ten
+#: listings on 31 Dec 2026), "Villa Kérylos Impasse Gustave Eiffel".
+_UNNUMBERED_OPEN = re.compile(
+    r"\s+(?:Place|Promenade|Impasse|Esplanade|Parvis|Square|Cours|Traverse|Mont[ée]e|Passage)\s+\S")
+_BUILDING = re.compile(
+    r"^(?:l['’]\s?|la |le |les )?(?:auditorium|espace|villa|galerie|m[ée]diath[èe]que|biblioth[èe]que|"
+    r"salle|th[ée][aâ]tre|mus[ée]e|chapelle|[ée]glise|cath[ée]drale|cin[ée]ma|maison|centre|palais|"
+    r"gymnase|stade|complexe|ch[aâ]teau|fort|office|h[oô]tel|mairie|conservatoire|op[ée]ra|casino|"
+    r"librairie|[ée]cole|coll[èe]ge|lyc[ée]e|foyer|halle|piscine|patinoire)\b", re.I)
+
+#: What a ticketing system calls a block of seats, not a place: "CORSO_TRIBUNE".
+_CODE = re.compile(r"[A-Z0-9]+(?:_[A-Z0-9]+)+")
+
 #: Words that may sit just before a street word without it being an address:
 #: "Maison de la Rue", "Jardin Albert 1er et Place Masséna".
 _JOINERS = {"de", "du", "des", "la", "le", "les", "l", "d", "et", "à", "a", "au", "aux",
@@ -103,7 +119,12 @@ _ALIAS_SOURCE = {
     "L'auditorium Joseph Kosma - Conservatoire": "Auditorium Joseph Kosma - Conservatoire",
     "Auditorium Joseph Kosma Conservatoire de Nice": "Auditorium Joseph Kosma - Conservatoire",
     "Stade Allianz Riviera": "Allianz Riviera",
+    "Palais des Expos": "Palais des Expositions",
     "Palais des Expos Parvis de l'Europe": "Palais des Expositions",
+    # A mall whose own name has a street word in it: not a building on a
+    # promenade, so it is named here and clean() leaves it whole.
+    "Centre commercial Shopping Promenade Riviera": "Centre commercial Shopping Promenade Riviera",
+    "Shopping Promenade Riviera": "Centre commercial Shopping Promenade Riviera",
     "Palais des Expositions Parvis de l'Europe": "Palais des Expositions",
     "JW Marriott - Théâtre Croisette": "Théâtre Croisette",
     "Théâtre Croisette - Palais Stéphanie": "Théâtre Croisette",
@@ -215,6 +236,15 @@ def clean(raw: Optional[str], town: Optional[str] = None) -> tuple[Optional[str]
     if not v:
         return None, None
     v = _undouble(_flip_parenthesis(v))
+    # Not a name: a postcode standing alone ("06700"), or a seating code.
+    if not re.search(r"[A-Za-zÀ-ÿ]{2}", v) or _CODE.fullmatch(v):
+        return None, None
+
+    # A spelling the alias table knows whole is settled: nothing below may
+    # take it apart first ("Palais des Expos Parvis de l'Europe").
+    known = ALIASES.get(key(v)) or ALIASES.get(key(v, town))
+    if known:
+        return known, None
 
     address = None
     # Several places in one field ("Place Masséna, Quai des États-Unis, Promenade
@@ -238,6 +268,13 @@ def clean(raw: Optional[str], town: Optional[str] = None) -> tuple[Optional[str]
         if u and u.start() >= 5:
             before = v[:u.start()].split()
             if before and before[-1].lower().strip("'") not in _JOINERS:
+                address = v[u.start():].strip()
+                v = v[:u.start()]
+        else:
+            u = _UNNUMBERED_OPEN.search(v)
+            before = v[:u.start()].split() if u else []
+            if len(before) >= 2 and _BUILDING.match(v) \
+                    and before[-1].lower().strip("'") not in _JOINERS:
                 address = v[u.start():].strip()
                 v = v[:u.start()]
     if address:
@@ -307,6 +344,10 @@ def canonicalise(events: list[dict]) -> int:
             continue
         name, address = clean(raw, e.get("town"))
         if not name:
+            # Nothing in it names a place: better no venue than "06700". The
+            # row still has its town, and the map falls back to that.
+            if not re.search(r"[A-Za-zÀ-ÿ]{2}", str(raw)) or _CODE.fullmatch(str(raw).strip()):
+                e.pop("venue", None)
             continue
         name = ALIASES.get(key(name)) or ALIASES.get(key(name, e.get("town"))) or name
         cleaned.append((e, name, address, _is_shouted(str(raw))))

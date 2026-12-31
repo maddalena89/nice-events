@@ -20,6 +20,11 @@ Rules that keep it honest:
   note ("also 21:00").
 
 Never raises: no network or a changed page means events without a time, as now.
+
+Since 31 Dec 2026 the same visit also keeps what the page says about the event
+itself: its description, its price and the venue's own name (pages.py reads
+them). Same rule as for the time: kept here, applied when the site is built,
+and only ever to fill a gap.
 """
 from __future__ import annotations
 
@@ -32,7 +37,11 @@ from html import unescape
 from typing import Optional
 from urllib.parse import urlsplit
 
+from . import describe
+from . import hours as opening
+from . import price as pricing
 from .models import strip_accents
+from .pages import facts as page_facts
 from .scrapers.base import HttpScraper
 
 log = logging.getLogger(__name__)
@@ -49,6 +58,23 @@ UNLISTED_DAYS = 3
 RECHECK_WITHIN, RECHECK_AFTER = 4, 7
 #: One host failing this many times in a row is left alone until tomorrow.
 HOST_GIVE_UP = 4
+#: Pages a night, on top of BUDGET, read for what they say about the event
+#: itself: its description, its price, the venue's own name (pages.py). About
+#: a thousand pages had been read for a time alone when this was added on 31
+#: Dec 2026, so the first week works through those, soonest event first; after
+#: that it is only the handful of new listings a night.
+DESC_BUDGET = 250
+#: A page that had no description is looked at again after this long.
+DESC_RETRY_DAYS = 30
+#: Sites whose event pages pages.py can read a description from. Not every
+#: host in HOSTS: Eventbrite and the Département answer automated readers
+#: with a refusal often enough that they are only read when a time is missing,
+#: as before, and never a second time for this.
+DESCRIBED = ("explorenicecotedazur.com", "theatres.nice.fr", "anthea-antibes.fr",
+             "brocabrac.fr", "panda-events.com")
+#: The same description on more pages than this is the site talking about
+#: itself, not about an event.
+BOILERPLATE_OVER = 5
 
 _MONTHS = {m: i for i, names in enumerate([
     ("janvier", "janv", "january", "jan"), ("fevrier", "fevr", "fev", "february", "feb"),
@@ -358,11 +384,23 @@ def _is_gone(r, url: str) -> bool:
 
 
 def load(conn) -> dict[str, dict]:
+    """Every cached page, by address. `desc` is None for a page read before
+    descriptions were kept, "" for one that was looked at and had none."""
     try:
-        return {r["url"]: {"times": json.loads(r["times"] or "{}"), "venue": r["venue"], "seen_on": r["seen_on"],
-                           "hours": r["hours"], "days": json.loads(r["days"] or "[]"), "gone": bool(r["gone"]),
-                           "dates": json.loads(r["dates"]) if r["dates"] else None}
-                for r in conn.execute("SELECT * FROM event_details")}
+        out = {}
+        for r in conn.execute("SELECT * FROM event_details"):
+            has = set(r.keys())
+            out[r["url"]] = {
+                "times": json.loads(r["times"] or "{}"), "venue": r["venue"], "seen_on": r["seen_on"],
+                "hours": r["hours"], "days": json.loads(r["days"] or "[]"), "gone": bool(r["gone"]),
+                "dates": json.loads(r["dates"]) if r["dates"] else None,
+                "desc": r["desc"] if "desc" in has else None,
+                "price": r["price"] if "price" in has else None,
+                "free": bool(r["free"]) if "free" in has else False,
+                "place": r["place"] if "place" in has else None,
+                "street": r["street"] if "street" in has else None,
+            }
+        return out
     except Exception as e:                           # an older database: no table yet
         log.warning("details: no cache (%s)", e)
         return {}
@@ -419,8 +457,10 @@ def is_dead(row, cache: dict) -> bool:
     return not any(a <= row["start"] <= b for a, b in hit["days"])
 
 
-def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] = None) -> tuple[int, int]:
-    """Read up to `budget` event pages. Returns (pages read, pages with a time)."""
+def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] = None,
+                  desc_budget: int = DESC_BUDGET) -> tuple[int, int]:
+    """Read up to `budget` event pages for a time, and up to `desc_budget` more
+    for a description. Returns (pages read, pages with a time)."""
     today = today or date.today()
     cache = load(conn)
     rows = conn.execute(
@@ -459,12 +499,32 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
         seen.add(r["url"])
         if _due(r, cache, today):
             todo.append(r["url"])
+    todo = todo[:budget]
+    # Pages nobody has read for their description yet. Whatever the reason a
+    # page is read, everything it says is kept, so one visit settles both.
+    queued, more = set(todo), []
+    if desc_budget > 0:
+        for r in conn.execute(
+                "SELECT url FROM events WHERE approved = 1 AND url LIKE 'http%' AND COALESCE(end, start) >= ? "
+                "ORDER BY MAX(start, ?), (end IS NOT NULL)", (today.isoformat(), today.isoformat())).fetchall():
+            url = r["url"]
+            if url in queued or len(more) >= desc_budget:
+                continue
+            if not any(h in urlsplit(url).netloc for h in DESCRIBED):
+                continue
+            hit = cache.get(url)
+            if hit is not None and hit["gone"]:
+                continue
+            if hit is None or hit["desc"] is None or (
+                    hit["desc"] == "" and (today - date.fromisoformat(hit["seen_on"])).days >= DESC_RETRY_DAYS):
+                queued.add(url)
+                more.append(url)
     own = pages is None
     pages = pages or _Pages()
     read = hits = 0
     bad: dict[str, int] = {}
     try:
-        for url in todo[:budget]:
+        for url in todo + more:
             host = urlsplit(url).netloc
             if bad.get(host, 0) >= HOST_GIVE_UP:
                 continue
@@ -482,10 +542,12 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
             hits += bool(times)
             hours, days = (None, []) if gone else (extract_hours(r.text, url), extract_days(r.text, url))
             dates = {} if gone else extract_dates(r.text, url)
-            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on, hours, days, gone, dates) "
-                         "VALUES (?,?,?,?,?,?,?,?)",
+            said = page_facts("" if gone else r.text, url)
+            conn.execute("INSERT OR REPLACE INTO event_details (url, times, venue, seen_on, hours, days, gone, dates, "
+                         "desc, price, free, place, street) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (url, json.dumps(times), venue, today.isoformat(), hours, json.dumps(days), int(gone),
-                          json.dumps(dates)))
+                          json.dumps(dates), describe.cap(said["desc"], describe.MAX_STORED), said["price"],
+                          int(said["free"]), said["place"], said["street"]))
             if read % 25 == 0:
                 conn.commit()
     except Exception as e:
@@ -536,13 +598,56 @@ def performances(e: dict, hit: Optional[dict]) -> dict[str, list[str]]:
     return {}
 
 
+def _fold(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", strip_accents(text or "").lower()).strip()
+
+
+def _fill_facts(e: dict, hit: dict, boilerplate: set) -> None:
+    """Description, price and the venue's own name, from the event's page.
+
+    Only ever fills a gap, with one exception: a venue that is the page's place
+    name with its street run on behind ("Auditorium Joseph Raybaud Place de la
+    République") is the same place written badly, so the name replaces it and
+    the street goes where streets go. The database keeps the longer of two
+    venue strings, so those would otherwise never heal.
+    """
+    desc = hit.get("desc") or ""
+    if desc and desc not in boilerplate and not e.get("_desc"):
+        e["_desc"] = desc
+    if not e.get("free") and not e.get("price"):
+        if hit.get("free"):
+            e["free"] = True
+        elif hit.get("price"):
+            shown = pricing.tidy(hit["price"])
+            if shown:
+                e["price"] = shown
+    place = (hit.get("place") or "").strip()
+    if not place:
+        return
+    have = e.get("venue") or ""
+    if not have:
+        e["venue"] = place
+    elif have != place and _fold(have).startswith(_fold(place) + " ") and len(_fold(place)) >= 5:
+        e["venue"] = place
+    if e.get("venue") == place and hit.get("street") and not e.get("address") \
+            and _fold(hit["street"]) != _fold(place):
+        from .venues import _address_case
+        e["address"] = _address_case(hit["street"])
+
+
 def apply(events: list[dict], cache: dict[str, dict]) -> int:
     """Fill the gaps, in place. Returns how many events gained a time."""
     n = 0
+    seen: dict[str, int] = {}
+    for hit in cache.values():
+        if hit.get("desc"):
+            seen[hit["desc"]] = seen.get(hit["desc"], 0) + 1
+    boilerplate = {d for d, k in seen.items() if k > BOILERPLATE_OVER}
     for e in events:
         hit = cache.get(e.get("url") or "")
         if not hit:
             continue
+        _fill_facts(e, hit, boilerplate)
         if not e.get("venue") and hit.get("venue"):
             e["venue"] = hit["venue"]
         if e.get("time") or e.get("dates"):
@@ -558,7 +663,7 @@ def apply(events: list[dict], cache: dict[str, dict]) -> int:
                 if shows:
                     e["showtimes"] = shows
                 elif hit.get("hours"):
-                    e["hours"] = hit["hours"]
+                    e["hours"] = opening.tidy(hit["hours"]) or hit["hours"]
         else:
             got = times.get(start) or times.get(ANY) or []
         if not got:

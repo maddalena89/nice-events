@@ -117,7 +117,11 @@ _CATEGORY_RULES: list[tuple] = [
     # conference: three parties at Isola and Auron, plus "Chefs at the Summit"
     # and "Valentine's Day at the Summit", were landing here.
     (r"networking|afterwork|startup|intelligence artificielle|"
-     r"tech\b|pitch|hackathon|business|entrepreneur|coworking|forum|salon professionnel|webinar", "business"),
+     # "\btech\b", with the compounds that are business too. Open at the
+     # front it matched "Polytech": a blood drive at the engineering school
+     # ("Don du sang - Polytech Nice Sophia") sat under Business, tech & AI.
+     r"\b(?:fin|bio|deep|health|green|clean|med|ed|prop|legal|food|agri|insur)?tech\b|"
+     r"pitch|hackathon|business|entrepreneur|coworking|forum|salon professionnel|webinar", "business"),
     # Case-SENSITIVE, and it sits here so it keeps the business rule's priority.
     # All 17 genuine AI events spell it in capitals; every false match was a
     # lowercase function word. Marked "cased" and tested against text that has
@@ -370,7 +374,9 @@ _CONCERT_WORDS: list[tuple[str, float]] = [
     (r"reggae", 1.5), (r"electro", 1), (r"dj", 1), (r"guitar(?:e|iste)s?", 1.5),
     (r"pian(?:o|iste)s?", 1), (r"violon(?:s|iste|celle)?", 0.5), (r"tribute(?: band)?", 1.5),
     (r"auteur[- ]compositeur", 2), (r"interprete", 0.5), (r"voix", 0.5), (r"melodies?", 1),
-    (r"tournee", 0.5), (r"choristes?", 1.5), (r"ch(?:oe|œ)urs?", 1), (r"gospel", 1.5),
+    (r"tournees?", 0.5), (r"choristes?", 1.5), (r"ch(?:oe|œ)urs?", 1), (r"gospel", 1.5),
+    # how a singer's tour is titled: "Best Of Tour 2028", "World Tour"
+    (r"best of", 1), (r"(?:world|farewell|summer|acoustic|best of) tour", 1), (r"tour 20\d\d", 1.5),
     (r"repertoire", 1), (r"musique", 1), (r"musical(?:e|es|ux)?", 0.5), (r"groupe", 0.5),
     (r"festival", 0.5), (r"scene musicale", 1.5), (r"spotify", 1.5), (r"streams?", 1),
 ]
@@ -391,7 +397,12 @@ def stage_or_concert(text: Optional[str]) -> Optional[str]:
     if len(hay) < 40:
         return None
     hay = hay.replace("comedie musicale", "comedie-musicale ").replace("comedie-musicale", "comedie musicale #")
-    stage = sum(n for rx, n in _STAGE_RX if rx.search(hay))
+    # Counted once: "comédie musicale" is not also a "comédie". A singer whose
+    # blurb lists "films, séries, comédie musicale…" among the things she has
+    # done was being filed as a play on the strength of that one phrase.
+    musicals = hay.count("comedie musicale #")
+    stage = sum(n for rx, n in _STAGE_RX if rx.search(hay.replace("comedie musicale #", " ")))
+    stage += 2 if musicals else 0
     hay_c = hay.replace("comedie musicale #", " ")
     concert = sum(n for rx, n in _CONCERT_RX if rx.search(hay_c))
     if stage >= 2 and stage - concert >= 1.5:
