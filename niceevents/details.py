@@ -66,6 +66,17 @@ HOST_GIVE_UP = 4
 DESC_BUDGET = 250
 #: A page that had no description is looked at again after this long.
 DESC_RETRY_DAYS = 30
+#: No page is read once the run has been going this long (seconds, counted
+#: from the start of the scrape command).
+#:
+#: GitHub stops the nightly job after 60 minutes (timeout-minutes in
+#: .github/workflows/scrape.yml). A stopped job publishes nothing and saves
+#: nothing, so the next night starts from the same place and is stopped again:
+#: the site would quietly stop updating. Reading pages is the one part of a
+#: run that can wait for another night, so it is the part that gives way.
+#: The first run with DESC_BUDGET scraped for 52 minutes against the usual 43
+#: and finished six minutes from the limit (31 Dec 2026).
+RUN_LIMIT_S = 48 * 60
 #: Sites whose event pages pages.py can read a description from. Not every
 #: host in HOSTS: Eventbrite and the Département answer automated readers
 #: with a refusal often enough that they are only read when a time is missing,
@@ -458,9 +469,14 @@ def is_dead(row, cache: dict) -> bool:
 
 
 def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] = None,
-                  desc_budget: int = DESC_BUDGET) -> tuple[int, int]:
+                  desc_budget: int = DESC_BUDGET, deadline: Optional[float] = None,
+                  clock=time.monotonic) -> tuple[int, int]:
     """Read up to `budget` event pages for a time, and up to `desc_budget` more
-    for a description. Returns (pages read, pages with a time)."""
+    for a description. Returns (pages read, pages with a time).
+
+    `deadline` is a reading of `clock` after which no further page is asked
+    for (see RUN_LIMIT_S). What is left is read another night: nothing is
+    recorded for a page that was not read, so it stays due."""
     today = today or date.today()
     cache = load(conn)
     rows = conn.execute(
@@ -524,7 +540,11 @@ def fetch_missing(conn, budget: int = BUDGET, pages=None, today: Optional[date] 
     read = hits = 0
     bad: dict[str, int] = {}
     try:
-        for url in todo + more:
+        queue = todo + more
+        for i, url in enumerate(queue):
+            if deadline is not None and clock() >= deadline:
+                log.info("details: out of time, %d page(s) left for another night", len(queue) - i)
+                break
             host = urlsplit(url).netloc
             if bad.get(host, 0) >= HOST_GIVE_UP:
                 continue

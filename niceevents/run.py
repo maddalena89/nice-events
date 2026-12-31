@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import sys
+import time
 import traceback
 from datetime import date, datetime, timedelta
 
@@ -67,6 +68,7 @@ def _setup_logging(verbose: bool) -> None:
 
 
 def cmd_scrape(args) -> int:
+    began = time.monotonic()            # the page reading at the end is timed from here
     _load_proxy_from_supabase()
     log.info("scrape start · proxy %s", "ON" if os.environ.get("SCRAPER_PROXY") else "off")
     names = args.only or list(REGISTRY)
@@ -178,7 +180,9 @@ def cmd_scrape(args) -> int:
             from . import details
             with db.connect(args.db) as conn:
                 details.prune(conn)
-                read, hits = details.fetch_missing(conn)
+                # Optional work, so it stops when the run is short of time: a
+                # job that GitHub stops at its limit publishes nothing at all.
+                read, hits = details.fetch_missing(conn, deadline=began + details.RUN_LIMIT_S)
             print(f"  {read} event page(s) read for a time, {hits} had one")
         except Exception as e:                 # never let this stop a scrape
             log.warning("details: skipped (%s)", e)

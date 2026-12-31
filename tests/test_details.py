@@ -287,3 +287,40 @@ def test_what_follows_the_place_name_is_kept_or_is_the_name():
                "Place de la République", "Levens") == ("Auditorium Joseph Raybaud", "place de la République")
     # The town said twice is not an address.
     assert run("Front de neige La Colmiane", "Front de neige", None, "La Colmiane") == ("Front de neige", None)
+
+
+# --------------------------------------------- the run's own time limit
+
+def test_page_reading_gives_way_when_the_run_is_out_of_time(tmp_path):
+    today = date(2026, 11, 30)
+    urls = [f"https://www.explorenicecotedazur.com/en/event/{i}/" for i in range(5)]
+    with db.connect(tmp_path / "e.db") as conn:
+        for i, u in enumerate(urls):
+            _insert(conn, str(i), u, start=f"2026-12-{20 - i:02d}")
+        web = _Web({u: LD % "Texte." for u in urls})
+        ticks = iter([0, 10, 20, 30, 40, 50, 60])       # the clock, read before each page
+        read, _ = details.fetch_missing(conn, budget=0, pages=web, today=today,
+                                        deadline=25, clock=lambda: next(ticks))
+        assert read == 3 and len(web.asked) == 3         # at 0, 10 and 20; 30 is past the deadline
+        # A run that is already out of time reads nothing…
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today,
+                                     deadline=25, clock=lambda: 99)[0] == 0
+        # …and what was left is still due, and is read another night.
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today)[0] == 2
+        assert sorted(web.asked) == sorted(urls)
+
+
+def test_the_scrape_command_times_its_page_reading_inside_the_job_s_limit():
+    import inspect
+    import re
+    from pathlib import Path
+    from niceevents import run
+    src = inspect.getsource(run.cmd_scrape)
+    assert "began = time.monotonic()" in src and "deadline=began + details.RUN_LIMIT_S" in src
+    workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "scrape.yml"
+    if workflow.exists():
+        limit = int(re.search(r"timeout-minutes:\s*(\d+)", workflow.read_text(encoding="utf-8")).group(1))
+        # Ten minutes are kept for the set-up before the scrape and for the
+        # build, the commit and the upload after it.
+        assert details.RUN_LIMIT_S <= (limit - 10) * 60, (
+            f"the job is stopped after {limit} minutes: RUN_LIMIT_S in details.py must leave it room")
