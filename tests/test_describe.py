@@ -442,3 +442,23 @@ def test_booking_that_opens_a_text_goes_after_the_description():
     # A text that is only about booking is left as it is.
     only = "Inscription obligatoire dans vos maisons des seniors."
     assert D.clean(only) == only
+
+
+# ------------------------------------------ links and contacts from a calendar
+
+def test_a_link_written_out_twice_is_written_once():
+    # A Google Calendar export writes the words and then the address in brackets.
+    out = D.clean("Voir la page Facebook (https://www.google.com/url?q=https://www.facebook.com/x&sa=D&usg=AOv)")
+    assert out == "Voir la page Facebook"
+    out = D.clean("CONTACT : pierre@example.fr (mailto:pierre@example.fr)")
+    assert out == "CONTACT : pierre@example.fr"
+
+
+def test_an_address_or_a_number_stays_only_where_the_text_says_what_it_is_for():
+    assert D.clean("Réservations : pierre@example.fr") == "Réservations : pierre@example.fr"
+    assert D.clean("Une soirée de tango dans une grande salle.\npierre.dupont@example.fr") \
+        == "Une soirée de tango dans une grande salle."
+    # "hôtel" is not "tél": the number here is nobody's booking line.
+    assert D.clean("Un atelier d'écriture à l'hôtel de ville 06 12 34 56 78") \
+        == "Un atelier d'écriture à l'hôtel de ville"
+    assert "06 12 34 56 78" in D.clean("Renseignements au 06 12 34 56 78")

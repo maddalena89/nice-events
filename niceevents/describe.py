@@ -215,6 +215,9 @@ _PRODUCER_LEAD = re.compile(
     r"LIVE|Live|ENTERTAINMENT|Entertainment|MUSIC|Music)\b[\s.,:;–-]*")
 _URL = re.compile(r"(?:https?://|www\.)[^\s<>()\[\]«»\"]+", re.I)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+#: How a calendar export writes a link: the words, then the address again in
+#: brackets. "pierre@example.fr (mailto:pierre@example.fr)".
+_MAILTO = re.compile(r"\s*\(\s*mailto:[^)\s]*\s*\)|\bmailto:", re.I)
 #: What is left in front of a link once the link is gone: "Renseignements et
 #: réservation sur", "Plus d'infos :", "Tickets here". Pointer words only, so
 #: no part of a real sentence can go with it.
@@ -230,7 +233,7 @@ _POINTER = re.compile(
 _MOBILE = re.compile(r"(?<!\d)(?:(?:\+|00)33[\s.\-]?|0)[67](?:[\s.\-]?\d{2}){4}(?!\d)")
 #: Words that say a number is there to be called.
 _CALLABLE = re.compile(
-    r"r[ée]serv|inscri|info|contact|renseign|t[ée]l|whats?app|appel|call|book|"
+    r"r[ée]serv|inscri|info|contact|renseign|\bt[ée]l|whats?app|appel|\bcall|\bbook|"
     r"billet|ticket|sms|joindre|organis", re.I)
 
 #: Sentences that are about the listing, not the event.
@@ -375,6 +378,16 @@ def _strip_phone(line: str) -> str:
     return left if len(left.split()) >= 4 else ""
 
 
+def _strip_email(line: str) -> str:
+    """The same rule for an e-mail address: it stays on a line that says what
+    it is for ("CONTACT : …", "Inscriptions : …"), and goes from one that does
+    not."""
+    if not _EMAIL.search(line) or _CALLABLE.search(line):
+        return line
+    left = re.sub(r"\s{2,}", " ", _EMAIL.sub("", line)).strip(" ,;:-–·")
+    return left if len(left.split()) >= 4 else ""
+
+
 def _drop_urls(line: str, keep_short: bool) -> str:
     """Links. A short plain one stays on the event page, where it may be the
     only way to book; a long one, or one with a query string, is noise."""
@@ -387,6 +400,9 @@ def _drop_urls(line: str, keep_short: bool) -> str:
     out = _URL.sub(repl, line)
     if "\x00" not in out:
         return out
+    # "the Facebook page (https://www.google.com/url?q=…)": a link written out
+    # after its own words, as a calendar export does. The words stay whole.
+    out = re.sub(r"\s*\(\s*\x00\s*\)", "", out)
     parts = out.split("\x00")
     kept = []
     for i, p in enumerate(parts):
@@ -413,6 +429,7 @@ def _line(raw: str, full: bool = True) -> str:
     s = _site()
     raw = _BLANKS.sub(" ", raw)
     raw = re.sub(r"\\+(?=[^\w\s]|$)", "", raw).replace("\\", " ")     # "\-", "\."
+    raw = _MAILTO.sub("", raw)
     t = s._tidy_text(_MD_LINK.sub(_md_link, raw))
     if not t or _CHROME.search(t):
         return ""
@@ -424,8 +441,7 @@ def _line(raw: str, full: bool = True) -> str:
     t = s._LICENCE_SHORT.sub(" ", s._LICENCE.sub(" ", t))
     t = strip_licence_words(t)
     t = _drop_urls(t, keep_short=full)
-    if not full:
-        t = _EMAIL.sub("", t)
+    t = _strip_email(t) if full else _EMAIL.sub("", t)
     t = _strip_phone(t)
     t = _GLUED_Q.sub(r"\1 \2 \3", t)
     t = _GLUED.sub(r"\1 \2", t)

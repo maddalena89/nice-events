@@ -3706,8 +3706,19 @@ function fullText(fp){
       .catch(() => { FULL.delete(k); return null; }));      // not remembered: the next open asks again
   return FULL.get(k).then(d => (d && typeof d[fp] === "string") ? d[fp] : "");
 }
-const paras = t => String(t || "").split(/\n+/).map(x => x.trim()).filter(Boolean)
-  .map(x => "<p>" + esc(x) + "</p>").join("");
+// One paragraph per line of the text, except where the organiser wrote a
+// list: short lines with no full stop (prices, a line-up, how to get there)
+// stay under one another, as they were typed.
+const paras = t => {
+  const out = []; let listy = false;
+  String(t || "").split(/\n+/).map(x => x.trim()).filter(Boolean).forEach(x => {
+    const short = x.length < 90 && !/[.!?…»”"]$/.test(x);
+    if(short && listy) out[out.length - 1] += "<br>" + esc(x);
+    else out.push(esc(x));
+    listy = short;
+  });
+  return out.map(x => "<p>" + x + "</p>").join("");
+};
 function fillFull(fp){
   fullText(fp).then(t => {
     if(!t) return;
