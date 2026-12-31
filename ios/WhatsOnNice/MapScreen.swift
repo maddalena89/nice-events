@@ -88,9 +88,8 @@ struct MapScreen: View {
     private func tag(for e: Event) -> String? {
         // A long run with no known show days: any date here would be a guess.
         if e.showDaysUnknown { return nil }
-        let range = store.isSearching ? DateFilter.any.range : store.dateFilter.range
-        let day = e.next(from: range.lowerBound).day
-        if range.lowerBound == range.upperBound || day == Day.today {
+        let day = store.day(of: e)
+        if store.isOneDay || day == Day.today {
             return store.time(of: e, on: day)
         }
         return Day.shortDate(day)
@@ -126,8 +125,8 @@ struct MapScreen: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(DateFilter.chips, id: \.self) { chip in
-                            let on = store.dateFilter == chip
-                            Button(chip.title) { store.dateFilter = chip }
+                            let on = store.dateFilters.contains(chip)
+                            Button(chip.title) { store.dateFilters.toggle(chip) }
                                 .font(Theme.font(14, .bold, relativeTo: .subheadline))
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 36)
@@ -181,7 +180,7 @@ struct MapScreen: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text(listed > 0
                  ? "The list has \(listed == 1 ? "1 event" : "\(listed) events"), but no place we can put on the map."
-                 : store.dateFilter == .tonight && !store.isSearching
+                 : store.isOnlyTonight
                  ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
                  : "Nothing on the map for these filters. Try another day or more towns.")
                 .font(Theme.font(16))
@@ -236,10 +235,9 @@ struct SpotList: View {
 
     /// One day chosen: the time. Several: the next day it is on.
     private func when(_ e: Event) -> String {
-        let range = store.isSearching ? DateFilter.any.range : store.dateFilter.range
-        if e.showDaysUnknown, e.start <= range.lowerBound { return "Running" }
-        let day = e.next(from: range.lowerBound).day
-        if range.lowerBound == range.upperBound, let t = store.time(of: e, on: day) { return t }
+        let day = store.day(of: e)
+        if e.showDaysUnknown, e.start < day || e.start <= Day.today { return "Running" }
+        if store.isOneDay, let t = store.time(of: e, on: day) { return t }
         return Day.label(day)
     }
 

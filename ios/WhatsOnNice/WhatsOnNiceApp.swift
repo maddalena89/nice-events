@@ -143,16 +143,20 @@ enum ScreenshotMode {
         case let s where s.hasPrefix("event:"): store.open(slug: String(s.dropFirst(6)))
         case let s where s.hasPrefix("category:"):
             store.showCategory(String(s.dropFirst(9)))
-            store.dateFilter = .weekend
+            store.dateFilters = [.weekend]
         case "map": store.tab = .map
-        case "tonight": store.dateFilter = .tonight
-        case "maptonight": store.dateFilter = .tonight; store.tab = .map
-        case "mapempty": store.dateFilter = .tonight; store.category = "business"; store.tab = .map
+        case "tonight": store.dateFilters = [.tonight]
+        case "maptonight": store.dateFilters = [.tonight]; store.tab = .map
+        case "mapempty": store.dateFilters = [.tonight]; store.categories = ["business"]; store.tab = .map
+        case "several":
+            store.dateFilters = [.tonight, .weekend]
+            store.dateFilters.days = [Day.offset(6), Day.offset(8)]
+            store.categories = ["concert", "danse", "scene"]
         case "saved": store.tab = .saved
         case "venues": store.tab = .venues
         case "more": store.tab = .more
         case "add": store.tab = .more; store.showAdd = true
-        case "weekend": store.dateFilter = .weekend
+        case "weekend": store.dateFilters = [.weekend]
         default: break
         }
     }
