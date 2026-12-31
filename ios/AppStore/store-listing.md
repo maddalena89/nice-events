@@ -99,3 +99,14 @@ The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the six f
 • A clearer map: each pin shows when, and nearby events share one pin that opens up as you zoom in
 • Saved suggests a few events to get you started
 • Share the app with a friend, from More
+
+## What's New, version 1.3 (replaces 1.2, never released)
+
+• Pick several dates and categories at once in the filters
+• Easier to read with large text, and clearer with VoiceOver
+• Search for a town in the list
+• Widgets for your Home Screen: Saved, Tonight, This weekend, or one category you choose. Saved and Tonight also fit on the Lock Screen
+• Tonight: one tap for everything starting from 18:00
+• A clearer map: each pin shows when, and nearby events share one pin that opens up as you zoom in
+• Saved suggests a few events to get you started
+• Share the app with a friend, from More
