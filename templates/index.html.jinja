@@ -356,7 +356,10 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .ttl{font-size:1.1875rem;font-weight:700;letter-spacing:-.015em;line-height:1.2}
 .ttl a{color:var(--ink);text-decoration:none}
 .ttl a:hover{color:var(--accent-text);text-decoration:underline;text-underline-offset:3px}
-.sub{font-size:0.7812rem;color:var(--muted);margin-top:4px}
+/* Clamped on every screen: a row is a fixed thing you scan down, and a long
+   description used to make one row twice the height of its neighbours. */
+.sub{font-size:0.7812rem;color:var(--muted);margin-top:4px;
+  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .sub .etime{font-weight:700;color:var(--ink)}
 /* Price rides alongside the time. Same weight as the time so the pair reads
    as one unit, but not the ink colour: what it costs is secondary to when. */
@@ -812,7 +815,16 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
    -webkit-box-orient:vertical;overflow:hidden}
  .ttl button{display:none}
  .ttl .pill{vertical-align:1px}
- .row .sub{display:none}
+ /* One line, not hidden. The list used to drop the description entirely on a
+    phone, so every listing showed a title, a town and a category and nothing
+    that said what the thing actually was — you had to open each one to find
+    out. One line keeps the row close to the height it had. */
+ .row .sub{-webkit-line-clamp:1;margin-top:3px}
+ /* The time is already its own column here, so not again in the line below the
+    title — and the dot after it goes with it. */
+ .row .sub .etime,.row .sub .etime + .ssep{display:none}
+ /* Which can leave the line holding nothing. Then it should take no room. */
+ .row .sub:not(:has(.sdesc,.eprice)){display:none}
  .ttl a.tt{display:inline;padding:0;color:var(--ink);text-decoration:none}
  /* No arrow after the title (tried, felt like too much). Instead a title turns
     blue the moment it is pressed and stays blue until the source opens, so the
@@ -1291,7 +1303,7 @@ body.view-map::after{display:none}
       </div>
       {%- set at = e.time or ((e.showtimes or {}).get(e.start) or [""])[0] %}
       {%- if at or e.note %}
-      <div class="sub">{% if at %}<span class="etime">{{ at|e }}</span>{% if e.note %} · {% endif %}{% endif %}{{ e.note|e }}</div>
+      <div class="sub">{% if at %}<span class="etime">{{ at|e }}</span>{% if e.note %}<span class="ssep"> · </span>{% endif %}{% endif %}{% if e.note %}<span class="sdesc">{{ e.note|trim_ellipsis|e }}</span>{% endif %}</div>
       {%- endif %}
     </div>
     <div class="where"><b>{{ e.town|e }}</b> <span>{{ e.venue|e if e.venue else "" }}</span></div>
@@ -2704,14 +2716,23 @@ function render(){
     // Time comes from the structured `time` field (false midnights already
     // dropped), shown the same way for every event, then the description. This is
     // what used to be baked inconsistently into the note text.
-    const desc = e.cancelled ? esc(e.cancel_note||"Annulé") : (e.note?esc(e.note):"");
+    // Without its trailing ellipsis: the row clamps to one line and adds its
+    // own, and a description the shortener had already cut ended "pas que……".
+    // The card still shows the note whole, ellipsis and all.
+    const desc = e.cancelled ? esc(e.cancel_note||"Annulé")
+      : (e.note ? esc(e.note.replace(/\s*(\u2026|\.\.\.)$/, "")) : "");
     const at = e.cancelled ? "" : timesOn(e, slot).join(", ");
     const tm = at ? `<span class="etime">${esc(at)}</span>` : "";
     // Price sits with the time, because "when and how much" is one question.
     // Suppressed on a free event: the Free pill already says it, and "Free · 0 €"
     // is worse than either alone.
     const pr = (!e.cancelled && !e.free && e.price) ? `<span class="eprice">${esc(e.price)}</span>` : "";
-    const sub = [tm, pr, desc].filter(Boolean).join(" · ");
+    // Each piece in its own span with the separator as an element, so the
+    // narrow layout can drop the time and its dot together: that layout shows
+    // the time in a column of its own, and printing it again here read as a
+    // stutter the moment descriptions stopped being hidden on phones.
+    const sub = [tm, pr, desc && `<span class="sdesc">${desc}</span>`]
+      .filter(Boolean).join(`<span class="ssep"> · </span>`);
     html.push(`<li class="${cls}" data-fp="${esc(e.fingerprint)}">
       <div class="idx">${String(i).padStart(2,"0")}</div>
       <div class="rtime">${e.cancelled ? "" : esc(timeOn(e, slot))}</div>
