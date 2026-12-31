@@ -70,7 +70,13 @@ CREATE TABLE IF NOT EXISTS event_details (
     seen_on TEXT NOT NULL,
     hours   TEXT,                     -- opening hours as printed, for long runs
     days    TEXT,                     -- [["2026-12-05","2027-01-10"]]: dates it states
-    gone    INTEGER DEFAULT 0         -- 1 = the page was taken down
+    gone    INTEGER DEFAULT 0,        -- 1 = the page was taken down
+    dates   TEXT,                     -- {"2026-12-08": ["20:30"]}: every performance
+    desc    TEXT,                     -- the page's description; NULL = never looked, '' = none
+    price   TEXT,                     -- as printed; price.py gives it its one format
+    free    INTEGER,                  -- 1 = the page says entry is free
+    place   TEXT,                     -- the venue's own name, where the page gives one
+    street  TEXT                      -- and its street address
 );
 
 -- Which town pages have ever been published. A commune's page used to appear
@@ -109,6 +115,13 @@ DB_PATH = Path(__file__).resolve().parent.parent / "data" / "events.db"
 _MIGRATIONS: list[tuple[str, str]] = [
     ("online", "INTEGER DEFAULT 0"),
     ("showtimes", "TEXT"),                # JSON {day: [times]}, see Event.showtimes
+    ("description", "TEXT"),              # the full text, see Event.description
+]
+
+#: The same for event_details.
+_DETAIL_MIGRATIONS: list[tuple[str, str]] = [
+    ("hours", "TEXT"), ("days", "TEXT"), ("gone", "INTEGER DEFAULT 0"), ("dates", "TEXT"),
+    ("desc", "TEXT"), ("price", "TEXT"), ("free", "INTEGER"), ("place", "TEXT"), ("street", "TEXT"),
 ]
 
 
@@ -118,8 +131,7 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if col not in have:
             conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
     have = {r["name"] for r in conn.execute("PRAGMA table_info(event_details)")}
-    for col, ddl in (("hours", "TEXT"), ("days", "TEXT"), ("gone", "INTEGER DEFAULT 0"),
-                     ("dates", "TEXT")):
+    for col, ddl in _DETAIL_MIGRATIONS:
         if col not in have:
             conn.execute(f"ALTER TABLE event_details ADD COLUMN {col} {ddl}")
 
@@ -218,13 +230,13 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
                 """INSERT INTO events
                    (fingerprint,title,start,end,time,town,venue,category,url,note,price,
                     free,image,outdoor,online,source,sources,submitted_by,approved,
-                    first_seen,last_seen,showtimes)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    first_seen,last_seen,showtimes,description)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (ev.fingerprint, ev.title, ev.start.isoformat(),
                  ev.end.isoformat() if ev.end else None, ev.time, ev.town, ev.venue,
                  ev.category, ev.url, ev.note, ev.price, int(ev.free), ev.image,
                  int(ev.outdoor), int(ev.online), ev.source, ev.source, ev.submitted_by,
-                 int(ev.approved), now, now, _shows(ev)),
+                 int(ev.approved), now, now, _shows(ev), ev.description or None),
             )
             added += 1
             continue
@@ -247,7 +259,8 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
         conn.execute(
             """UPDATE events SET
                  title=?, end=?, time=?, venue=?, url=?, note=?, price=?,
-                 free=?, image=?, outdoor=?, category=?, sources=?, last_seen=?, showtimes=?
+                 free=?, image=?, outdoor=?, category=?, sources=?, last_seen=?, showtimes=?,
+                 description=?
                WHERE fingerprint=?""",
             (
                 _better_title(ev.title, row["title"]),
@@ -280,6 +293,13 @@ def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]
                 ",".join(sorted(srcs)),
                 now,
                 _shows(ev) if owns else row["showtimes"],
+                # The full text is its owner's to rewrite: an organiser who
+                # corrects a paragraph must not be stuck with the old one
+                # because it happened to be longer, which is what _richer does
+                # to the note. A night on which the owner sends none keeps what
+                # is stored, and another source may only fill an empty one.
+                (ev.description or row["description"]) if owns
+                else (row["description"] or ev.description or None),
                 ev.fingerprint,
             ),
         )
@@ -328,10 +348,12 @@ def collapse_venue_duplicates(conn: sqlite3.Connection) -> int:
         venue, note, url, time_ = keeper["venue"], keeper["note"], keeper["url"], keeper["time"]
         price, image = keeper["price"], keeper["image"]
         free, outdoor = keeper["free"], keeper["outdoor"]
+        full = keeper["description"]
         srcs = set((keeper["sources"] or keeper["source"] or "").split(","))
         for o in others:
             venue = _richer(o["venue"], venue)
             note = _richer(o["note"], note)
+            full = full or o["description"]
             url = url or o["url"]
             time_ = time_ or o["time"]
             price = price or o["price"]
@@ -343,9 +365,9 @@ def collapse_venue_duplicates(conn: sqlite3.Connection) -> int:
 
         conn.execute(
             """UPDATE events SET venue=?, note=?, url=?, time=?, price=?, image=?,
-                 free=?, outdoor=?, sources=? WHERE fingerprint=?""",
+                 free=?, outdoor=?, sources=?, description=? WHERE fingerprint=?""",
             (venue, note, url, time_, price, image, int(bool(free)), int(bool(outdoor)),
-             ",".join(sorted(srcs)), keeper["fingerprint"]),
+             ",".join(sorted(srcs)), full, keeper["fingerprint"]),
         )
         conn.executemany("DELETE FROM events WHERE fingerprint=?",
                          [(o["fingerprint"],) for o in others])

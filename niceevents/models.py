@@ -326,6 +326,83 @@ def classify(*parts: Optional[str]) -> str:
     return "autre"
 
 
+#: What a long description says a ticketed show is, when its title is only a
+#: name. classify() must not be given prose (see above); this is the one
+#: question prose can answer, asked narrowly: stage or concert?
+#:
+#: On 31 Dec 2026 half of "Clubs & other" was tours sold through Fnac Spectacles
+#: and titled with nothing but the performer: "Vianney", "Garou", "Haroun",
+#: "Messmer". The title gives no kind, the keywords are the producer's name
+#: and licence, the venue is an arena. The description says it in the first
+#: paragraph every time: "l'humoriste revient avec un nouveau spectacle",
+#: "son nouvel album", "en concert".
+#:
+#: Each word counts once however often it appears, so a comedian whose blurb
+#: says "concert" as a joke does not become one. Weak words (0.5) are the ones
+#: both kinds use: every show is a "spectacle", and comedians tour too.
+_STAGE_WORDS: list[tuple[str, float]] = [
+    (r"humoristes?", 2), (r"humour", 1.5), (r"one[- ]?(?:wo)?man[- ]?show", 2), (r"stand[- ]?up", 2),
+    (r"seule?[- ]en[- ]scene", 2), (r"sketch(?:e?s)?", 2), (r"comedie musicale", 2),
+    (r"comedies?", 1.5), (r"comedien(?:ne)?s?", 1.5), (r"piece(?: de theatre)?", 1.5),
+    (r"theatre", 1), (r"mise en scene", 1.5), (r"metteu(?:r|se) en scene", 1.5),
+    (r"magicien(?:ne)?s?", 2), (r"magie", 1.5), (r"mentalis(?:te|me)s?", 2),
+    (r"hypno(?:se|tiseur|tiseuse)", 2), (r"cirque", 2), (r"acrobat(?:e|ie)s?", 1.5),
+    (r"clowns?", 1.5), (r"marionnettes?", 2), (r"imitat(?:eur|rice|ions?)", 1.5),
+    (r"rires?", 1), (r"drole", 1), (r"hilarant", 1), (r"spectacle", 0.5), (r"sur les planches", 1.5),
+    (r"ballet", 1.5), (r"choregraph(?:e|ie|ies|ique)", 1), (r"danseu(?:r|se)s?", 1),
+    (r"sur glace", 1.5), (r"illusionnistes?", 2), (r"conteu(?:r|se)", 1.5),
+    # how a comedian's blurb talks
+    (r"punchlines?", 1.5), (r"autoderision", 1.5), (r"blagues?", 1.5), (r"vannes", 1),
+    # how a play's blurb talks: it tells a story, and says who wrote and staged it
+    (r"raconte", 1), (r"recit", 1), (r"personnages?", 1), (r"compagnie", 1), (r"cie", 1),
+    (r"dramaturg\w+", 1.5), (r"scenograph\w+", 1.5), (r"adaptation", 1), (r"monologue", 1.5),
+    (r"tragedie", 1.5), (r"vaudeville", 1.5), (r"boulevard", 0.5), (r"burlesque", 1),
+    (r"improvisation", 1), (r"l'histoire d", 1), (r"une histoire", 1), (r"texte", 0.5),
+    # an opera is staged, however much orchestra its blurb has
+    (r"operas?", 2.5), (r"lyrique", 1), (r"livret", 1.5), (r"operette", 2),
+]
+_CONCERT_WORDS: list[tuple[str, float]] = [
+    (r"en concert", 1), (r"concerts?", 2), (r"en live", 1.5), (r"albums?", 2),
+    (r"chanteu(?:r|se)s?", 1.5), (r"chansons?", 1.5), (r"musiciens?", 1.5), (r"tubes?", 1.5),
+    (r"hits?", 1), (r"singles?", 1.5), (r"disques?", 1.5), (r"orchestres?", 1.5),
+    (r"symphoni(?:e|que)s?", 1.5), (r"philharmoni\w+", 1.5),
+    (r"rappeu(?:r|se)s?", 1.5), (r"rap", 0.5), (r"rock", 0.5), (r"pop", 0.5), (r"jazz", 1.5),
+    (r"reggae", 1.5), (r"electro", 1), (r"dj", 1), (r"guitar(?:e|iste)s?", 1.5),
+    (r"pian(?:o|iste)s?", 1), (r"violon(?:s|iste|celle)?", 0.5), (r"tribute(?: band)?", 1.5),
+    (r"auteur[- ]compositeur", 2), (r"interprete", 0.5), (r"voix", 0.5), (r"melodies?", 1),
+    (r"tournee", 0.5), (r"choristes?", 1.5), (r"ch(?:oe|œ)urs?", 1), (r"gospel", 1.5),
+    (r"repertoire", 1), (r"musique", 1), (r"musical(?:e|es|ux)?", 0.5), (r"groupe", 0.5),
+    (r"festival", 0.5), (r"scene musicale", 1.5), (r"spotify", 1.5), (r"streams?", 1),
+]
+_STAGE_RX = [(re.compile(rf"(?<![a-z]){w}(?![a-z])"), n) for w, n in _STAGE_WORDS]
+_CONCERT_RX = [(re.compile(rf"(?<![a-z]){w}(?![a-z])"), n) for w, n in _CONCERT_WORDS]
+
+
+def stage_or_concert(text: Optional[str]) -> Optional[str]:
+    """"scene", "concert", or None when the text does not say clearly enough.
+
+    Clear means a score of 2 (3 for a concert) and a lead of 1.5 over the
+    other. Below that the caller keeps whatever it had, because a wrong tab is
+    worse than "other".
+    "Comédie musicale" is a stage show that happens to be sung, so its words
+    are read as stage before the bare "musicale" can count for the concert.
+    """
+    hay = strip_accents(text or "").lower()
+    if len(hay) < 40:
+        return None
+    hay = hay.replace("comedie musicale", "comedie-musicale ").replace("comedie-musicale", "comedie musicale #")
+    stage = sum(n for rx, n in _STAGE_RX if rx.search(hay))
+    hay_c = hay.replace("comedie musicale #", " ")
+    concert = sum(n for rx, n in _CONCERT_RX if rx.search(hay_c))
+    if stage >= 2 and stage - concert >= 1.5:
+        return "scene"
+    # A higher bar for the concert: a play about a singer uses every word a
+    # concert does ("Et si je n'avais jamais rencontré Jacques Higelin").
+    if concert >= 3 and concert - stage >= 1.5:
+        return "concert"
+    return None
+
+
 # When a source hands us its OWN type label (nice.fr's "Exposition", "Concert",
 # "Atelier"…), that's authoritative — trust it over any keyword guessing. Maps
 # the type words French sources actually emit onto our categories. First hit
@@ -738,6 +815,11 @@ class Event:
     #: {"2026-12-27": ["17:30"]}: every single performance, when the source states
     #: them. `start`/`end` alone say a show is on every day in between.
     showtimes: Optional[dict] = None
+    #: The source's full text, one paragraph per line (describe.from_html).
+    #: `note` stays the short blurb the list is made from; this is what the
+    #: event page shows. Neither is cleaned here: describe.py does that at
+    #: build time, so a better rule reaches every row already stored.
+    description: Optional[str] = None
     fingerprint: str = field(default="", init=False)
 
     def __post_init__(self) -> None:

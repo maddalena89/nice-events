@@ -30,6 +30,8 @@ from datetime import date
 from pathlib import Path
 from typing import Iterator, Optional
 
+from .. import describe
+from .. import price as pricing
 from ..models import Event, category_from_type, classify, parse_date, parse_time
 from .base import HttpScraper, register
 
@@ -53,6 +55,56 @@ _LOC = re.compile(r"<loc>\s*https://www\.nice\.fr/agenda/([^<\s/]+)/?\s*</loc>",
 # Repetitive municipal filler that drowns the listing. Skipped unless it's the
 # only thing on. (Seniors' "cool down" drop-ins, ~15 identical entries a day.)
 _FILLER = re.compile(r"pause fra[îi]cheur", re.I)
+
+
+#: A film, as the Cinémathèque writes one up: "Réalisé par Brian De Palma |
+#: Dressed to Kill | 1980 | 1h45 | États-Unis | VOST".
+_FILM = re.compile(r"^\s*r[ée]alis[ée] par\b|\|\s*(?:19|20)\d\d\s*\|\s*\d\s*h\s*\d{0,2}\s*\|", re.I)
+#: A talk the city types as a "rencontre": somebody presents something to a
+#: seated room. "Organisé par le Cercle Richard Wagner et présenté par…",
+#: "Rencontre avec Léo Warynski et Antoine Gindt", the Opéra's "Face à face".
+_TALK = re.compile(
+    r"\bpr[ée]sent[ée]e?s? par\b|^\s*rencontre avec\b|\bconf[ée]rence\b|\bconf[ée]rencier|"
+    r"\banim[ée]e? par\b|\bd[ée]dicace\b|\ben pr[ée]sence de\b", re.I)
+_TALK_TITLE = re.compile(r"^\s*(?:face [àa] face|rencontre(?:s)? (?:avec|-)|conf[ée]rence)\b", re.I)
+
+
+def _refine(cat: str, title: str, type_name: str, venue: Optional[str], blurb: str) -> str:
+    """Two things the city's own type gets wrong for this site.
+
+    It types a film screening with a guest as a "rencontre", and so does it a
+    lecture at the Opéra. On this site the first is a film (they live in Clubs
+    & other, by decision) and the second is a talk; "Social & expat" is for
+    the book clubs and conversation tables that carry the same type and really
+    are a table of people talking. 52 city events sat there on 31 Dec 2026, 17
+    of them talks or films.
+    """
+    if cat not in ("social", "atelier", "autre"):
+        return cat
+    if _FILM.search(blurb) or (venue and "cinémathèque" in venue.lower() and cat == "social"):
+        return "autre"
+    if cat == "social" and (_TALK_TITLE.search(title) or _TALK.search(blurb)):
+        return "atelier"
+    return cat
+
+
+def _price(acf: dict) -> tuple[Optional[str], bool, str]:
+    """(price as printed, free, a line for the description) from the city's
+    pricing and registration fields. The line is whatever those fields say
+    that is not simply a price: "Entrée au bénéfice de la Banque Alimentaire :
+    4 denrées par personne" is how you get in and is no amount."""
+    price, free, extra = None, False, []
+    for key in ("pricing", "registration"):
+        text = describe.flat(describe.from_html(acf.get(key) if isinstance(acf.get(key), str) else ""))
+        if not text:
+            continue
+        if pricing.is_free(text) and not re.search(r"\d", text):
+            free = True
+        elif pricing.tidy(text):
+            price = price or text[:160]
+        else:
+            extra.append(text)
+    return price, free, " ".join(extra)
 
 
 def _clean(s: Optional[str]) -> str:
@@ -270,9 +322,17 @@ class NiceFr(HttpScraper):
             return
 
         acf = item.get("acf") or {}
-        note_base = _clean(item.get("excerpt", {}).get("rendered"))
+        # Paragraphs kept as sentences: tags used to become spaces, so two
+        # paragraphs ran together with no full stop between them.
+        note_base = describe.flat(describe.from_html((item.get("excerpt") or {}).get("rendered"), 600))
+        # The body of the page, which six events in ten have and which was
+        # never read: the speakers, the programme, the synopsis.
+        full = describe.from_html((item.get("content") or {}).get("rendered"))
+        price, said_free, how = _price(acf)
+        if how:
+            full = f"{full}\n{how}" if full else how
         venue = self._place(acf.get("place"))
-        free = bool(acf.get("free"))
+        free = bool(acf.get("free")) or said_free
         type_name = " ".join(
             self._types.get(t, "") for t in (item.get("event_types") or [])
         ).strip()
@@ -282,6 +342,7 @@ class NiceFr(HttpScraper):
         # brocante", a jazz reference) and was scattering exhibitions into the
         # wrong tabs.
         cat = category_from_type(type_name) or classify(title, type_name)
+        cat = _refine(cat, title, type_name, venue, note_base)
 
         slots = acf.get("event_dates") or []
         for slot in slots:
@@ -305,6 +366,8 @@ class NiceFr(HttpScraper):
                 category=cat,
                 url=self._url_for(item, acf, slot),
                 note=" · ".join(bits)[:400] or None,
+                price=None if free else price,
                 free=free,
+                description=full or None,
                 source=self.name,
             )

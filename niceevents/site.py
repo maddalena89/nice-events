@@ -1204,7 +1204,7 @@ def _shorten(t: str, limit: int = 150) -> str:
         return _balanced(t[: sentence + 1].strip())
 
     # 2. a clause end — stop cleanly, say nothing was lost
-    if clause >= 70:
+    if clause >= 70 and not _hangs(t[:clause]):
         return _balanced(t[:clause].rstrip(" ,;:·-–—"))
 
     # 3. a shorter complete thought still beats a long cut one. "Un besoin de
@@ -1214,7 +1214,7 @@ def _shorten(t: str, limit: int = 150) -> str:
     #    point, so take the early boundary rather than the ellipsis.
     if sentence >= 40:
         return _balanced(t[: sentence + 1].strip())
-    if clause >= 50:
+    if clause >= 50 and not _hangs(t[:clause]):
         return _balanced(t[:clause].rstrip(" ,;:·-–—"))
 
     # 4. a word boundary, admitted with an ellipsis
@@ -1228,6 +1228,27 @@ def _shorten(t: str, limit: int = 150) -> str:
     # first letter, which reads like a typo rather than a shortened sentence.
     out = re.sub(r"\s+\S{1,2}$", "", out) if re.search(r"\s\S{1,2}$", out) else out
     return _balanced(out, ellipsis=True)
+
+
+#: Words that open a clause which cannot stand alone.
+_SUBORDINATE = re.compile(
+    r"^\W*(?:apr[èe]s|avant|quand|lorsqu|alors qu|depuis|si\s|suite [àa]|fort[e]? d|"
+    r"[àa] l['’]occasion|dans le cadre|parce qu|bien qu|pendant qu|tandis qu|"
+    r"after|before|when|while|since|if\s|following|although|because|as\s)", re.I)
+
+
+def _hangs(fragment: str) -> bool:
+    """True when stopping at this comma would leave half a sentence.
+
+    Rule 2 above ends a description on a clause and adds no ellipsis, which is
+    right for "Un besoin de tout changer, de se reconstruire". It is wrong
+    when the clause is the subordinate one: "Après le succès de son premier
+    spectacle nommé aux Molières" stops before saying what happens after. So
+    a fragment that opens on such a word and holds no earlier break of its own
+    is not a stopping place; the cut falls through to the ellipsis, which at
+    least admits there was more.
+    """
+    return bool(_SUBORDINATE.match(fragment)) and not re.search(r"[,;:]\s", fragment)
 
 
 def _balanced(t: str, ellipsis: bool = False) -> str:
