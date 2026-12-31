@@ -12,7 +12,7 @@ struct EventDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 10) {
+                FlowRow(spacing: 10) {
                     // Each category is a way back to the list, filtered to it.
                     ForEach(event.tags, id: \.self) { key in
                         Button { store.showCategory(key) } label: {
@@ -28,13 +28,14 @@ struct EventDetail: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("All \(Category.name(for: key)) events")
                     }
-                    if event.free == true { Kicker(text: "Free", color: Theme.accentText) }
+                    if event.free == true { Kicker(text: "Free", color: Theme.accentText).frame(minHeight: 44) }
                 }
 
                 Text(event.title)
                     .font(.custom("HelveticaNeue-Bold", size: 32, relativeTo: .largeTitle))
                     .tracking(-0.8)
                     .foregroundStyle(Theme.ink)
+                    .accessibilityAddTraits(.isHeader)
 
                 VStack(alignment: .leading, spacing: 8) {
                     info("calendar", whenText)
@@ -137,7 +138,7 @@ struct EventDetail: View {
 
     private var actions: some View {
         let saved = store.isSaved(event)
-        return HStack(spacing: 8) {
+        return FlowRow(spacing: 8) {
             Button { store.toggleSaved(event) } label: {
                 Label(saved ? (store.isInCalendar(event) ? "Saved · in Calendar" : "Saved") : "Save",
                       systemImage: saved ? "heart.fill" : "heart")
@@ -148,7 +149,7 @@ struct EventDetail: View {
                 Button { addingToCalendar = true } label: { Label("Calendar", systemImage: "calendar.badge.plus") }
             }
             if event.hasPlace {
-                Button(action: directions) { Label("Go", systemImage: "arrow.triangle.turn.up.right.diamond") }
+                Button(action: directions) { Label("Directions", systemImage: "arrow.triangle.turn.up.right.diamond") }
             }
         }
         .buttonStyle(BoxButtonStyle())

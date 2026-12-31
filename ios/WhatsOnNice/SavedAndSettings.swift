@@ -113,6 +113,8 @@ struct SettingsScreen: View {
     @AppStorage(CalendarSync.key) private var calendarSync = true
     @AppStorage(HomeTown.key) private var home = "Nice"
     @State private var status: UNAuthorizationStatus = .notDetermined
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
     /// Opens the store of whichever country the reader is in.
     private static let storeURL = URL(string: "https://apps.apple.com/app/id6849239699")!
     private static let icon = UIImage(named: "AppIcon60x60").map(Image.init(uiImage:)) ?? Image(systemName: "calendar")
@@ -169,6 +171,11 @@ struct SettingsScreen: View {
                 Section {
                     Toggle("Remind me before saved events", isOn: $reminders)
                     Toggle("This weekend, every Friday", isOn: $weekend)
+                    if status == .denied {
+                        Button("Turn on in Settings") {
+                            openURL(URL(string: UIApplication.openNotificationSettingsURLString)!)
+                        }
+                    }
                 } header: {
                     Text("Notifications")
                 } footer: {
@@ -222,6 +229,10 @@ struct SettingsScreen: View {
             }
             .navigationTitle("More")
             .task { status = await Notifications.status() }
+            // Back from Settings: say what is true now.
+            .onChange(of: phase) { _, now in
+                if now == .active { Task { status = await Notifications.status() } }
+            }
             .onChange(of: reminders) { _, on in
                 Task {
                     if on { _ = await Notifications.requestPermission(); for e in store.upcomingSaved { await Notifications.scheduleReminder(for: e) } }

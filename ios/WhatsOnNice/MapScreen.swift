@@ -31,7 +31,9 @@ struct MapScreen: View {
                            latitudinalMeters: 6000, longitudinalMeters: 6000))
     @State private var selected: String?
     @State private var opened: MapSpot?
-    @State private var location = CLLocationManager()
+    @State private var location = LocationAccess()
+    @State private var locationOff = false
+    @Environment(\.openURL) private var openURL
     @State private var width: CGFloat = 390
     /// Map points per screen point. Kept to steps, so pins only regroup on a real zoom.
     @State private var scale: Double = 6000 * MKMapPointsPerMeterAtLatitude(43.7) / 390
@@ -100,7 +102,7 @@ struct MapScreen: View {
         let count = spots.reduce(0) { $0 + $1.events.count }
         NavigationStack {
             Map(position: $position, selection: $selected) {
-                UserAnnotation()
+                if location.allowed { UserAnnotation() }
                 // Last drawn is on top, so the soonest goes last.
                 ForEach(spots.reversed()) { spot in
                     Annotation(spot.title, coordinate: spot.coordinate, anchor: .bottom) {
@@ -117,9 +119,19 @@ struct MapScreen: View {
             }
             .mapStyle(.standard(pointsOfInterest: .excludingAll))
             .mapControls {
-                MapUserLocationButton()
+                if location.allowed { MapUserLocationButton() }
                 MapCompass()
                 MapScaleView()
+            }
+            .overlay(alignment: .topTrailing) { if !location.allowed { locateButton } }
+            .onChange(of: location.allowed) { _, ok in
+                if ok, location.asked { withAnimation { position = .userLocation(fallback: position) } }
+            }
+            .alert("Location is off for this app", isPresented: $locationOff) {
+                Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text("Turn it on in Settings to see what's on near you.")
             }
             .safeAreaInset(edge: .top) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -129,7 +141,7 @@ struct MapScreen: View {
                             Button(chip.title) { store.dateFilters.toggle(chip) }
                                 .font(Theme.font(14, .bold, relativeTo: .subheadline))
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
+                                .frame(minHeight: 44)
                                 .foregroundStyle(on ? Theme.paper : Theme.ink)
                                 .background(on ? Theme.ink : Theme.field)
                                 .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
@@ -166,12 +178,24 @@ struct MapScreen: View {
                 }
                     .presentationDetents([.medium, .large])
             }
-            .onAppear {
-                // Only asks once; MapUserLocationButton then works.
-                if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() }
-            }
             .toolbar(.hidden, for: .navigationBar)
         }
+    }
+
+    /// Stands in for Apple's button until the location is allowed, so the
+    /// question comes when someone wants it and not when the map opens.
+    private var locateButton: some View {
+        Button { if location.canAsk { location.ask() } else { locationOff = true } } label: {
+            Image(systemName: "location")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Theme.accentText)
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial, in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .padding(8)
+        .accessibilityLabel("Show my location")
     }
 
     /// An empty map should say why.
@@ -193,6 +217,31 @@ struct MapScreen: View {
         .overlay(Rectangle().stroke(Theme.ink, lineWidth: 1.5))
         .padding(12)
         .padding(.bottom, 24)   // clear of Apple's map credits
+    }
+}
+
+/// Whether the map may show where you are; asks only when told to.
+@Observable @MainActor
+final class LocationAccess: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private var status: CLAuthorizationStatus = .notDetermined
+    /// The question was asked just now, from the button.
+    private(set) var asked = false
+
+    var allowed: Bool { status == .authorizedWhenInUse || status == .authorizedAlways }
+    var canAsk: Bool { status == .notDetermined }
+
+    override init() {
+        super.init()
+        status = manager.authorizationStatus
+        manager.delegate = self
+    }
+
+    func ask() { asked = true; manager.requestWhenInUseAuthorization() }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        let now = m.authorizationStatus
+        Task { @MainActor in self.status = now }
     }
 }
 

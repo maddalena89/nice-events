@@ -25,6 +25,12 @@ struct AddEventSheet: View {
     @State private var duplicateOK = false
     @State private var sending = false
     @State private var sent = false
+    @State private var asking = false
+
+    /// Something typed that would be lost.
+    private var started: Bool {
+        !sent && [title, venue, note, link].contains { !trimmed($0).isEmpty }
+    }
 
     /// The scraper's categories, as the site form offers them.
     private let categories: [(String, String)] = [
@@ -39,6 +45,8 @@ struct AddEventSheet: View {
         NavigationStack {
             if sent { thanks } else { form }
         }
+        // A swipe down can't throw away a half-written event; Cancel asks.
+        .interactiveDismissDisabled(started)
         .onAppear {
             if email.isEmpty { email = savedEmail }
             // Opened from an empty feed: start where she already was. Read once
@@ -113,7 +121,13 @@ struct AddEventSheet: View {
         .navigationTitle("Add an event")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") { if started { asking = true } else { dismiss() } }
+                    .confirmationDialog("Discard this event?", isPresented: $asking, titleVisibility: .visible) {
+                        Button("Discard event", role: .destructive) { dismiss() }
+                        Button("Keep editing", role: .cancel) {}
+                    }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 if sending { ProgressView() } else {
                     Button("Send") { Task { await send() } }.bold()
@@ -239,13 +253,17 @@ struct TownChooser: View {
     @Binding var selection: String
     @State private var query = ""
 
+    /// Accents and capitals don't matter: "eze" finds Èze.
+    static func matching(_ query: String, in towns: [String]) -> [String] {
+        func plain(_ s: String) -> String { s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil) }
+        let q = plain(query.trimmingCharacters(in: .whitespaces))
+        return q.isEmpty ? towns : towns.filter { plain($0).contains(q) }
+    }
+
     var body: some View {
         let o = store.townOptions
         let all = o.top + o.rest
-        let q = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        let shown = q.isEmpty ? all : all.filter {
-            $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).contains(q)
-        }
+        let shown = Self.matching(query, in: all)
         List(shown, id: \.self) { t in
             Button {
                 selection = t

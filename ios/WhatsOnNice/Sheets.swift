@@ -4,14 +4,24 @@ import SwiftUI
 struct TownSheet: View {
     @Environment(EventStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
 
     var body: some View {
         let options = store.townOptions
+        let found = TownChooser.matching(query, in: options.top + options.rest)
         NavigationStack {
             List {
-                Section("Most events") { ForEach(options.top, id: \.self, content: row) }
-                Section("All towns A–Z") { ForEach(options.rest, id: \.self, content: row) }
+                if query.isEmpty {
+                    Section("Most events") { ForEach(options.top, id: \.self, content: row) }
+                    Section("All towns A–Z") { ForEach(options.rest, id: \.self, content: row) }
+                } else if found.isEmpty {
+                    Text("No town matches “\(query)”.").foregroundStyle(Theme.muted)
+                } else {
+                    ForEach(found, id: \.self, content: row)
+                }
             }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search towns")
+            .autocorrectionDisabled()
             .navigationTitle("Towns")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -50,7 +60,11 @@ struct FilterSheet: View {
     @Environment(EventStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    private let columns = [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// One box a line once the words are too big for two.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 6), count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
         @Bindable var store = store

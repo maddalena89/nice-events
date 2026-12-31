@@ -7,6 +7,7 @@ import SwiftUI
 /// second masthead.
 struct VenuesScreen: View {
     @Environment(EventStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showTowns = false
     // NavigationPath, not [Venue]: this stack pushes a Venue and then an Event
     // from inside it, and a typed [Venue] path silently refuses the Event —
@@ -26,7 +27,7 @@ struct VenuesScreen: View {
             .navigationTitle("Venues")
             .navigationDestination(for: Venue.self) { VenueDetail(venue: $0) }
             .navigationDestination(for: Event.self) { EventDetail(event: $0) }
-            .searchable(text: $store.venueQuery, prompt: "Search venues")
+            .searchable(text: $store.venueQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search venues")
             .autocorrectionDisabled()
             .sheet(isPresented: $showTowns) { TownSheet() }
         }
@@ -44,24 +45,26 @@ struct VenuesScreen: View {
     /// deliberately reaches past the chosen towns.
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+            let row = typeSize > .xLarge ? AnyLayout(FlowRow(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            row {
                 Button { showTowns = true } label: {
                     Label(store.townSummary, systemImage: "mappin").lineLimit(1)
                 }
                 .buttonStyle(BoxButtonStyle())
                 .disabled(store.isSearchingVenues)
                 .opacity(store.isSearchingVenues ? 0.35 : 1)
-                Spacer(minLength: 0)
+                if typeSize <= .xLarge { Spacer(minLength: 0) }
                 ForEach(VenueSort.allCases, id: \.self) { sort in
                     let on = store.venueSort == sort
                     Button { withAnimation(.snappy(duration: 0.2)) { store.venueSort = sort } } label: {
                         Text(sort.title)
-                            .font(Theme.font(12, .bold, relativeTo: .caption))
+                            .font(Theme.font(14, .bold, relativeTo: .subheadline))
                             .foregroundStyle(on ? Theme.ink : Theme.muted)
                             .overlay(alignment: .bottom) {
                                 if on { Rectangle().fill(Theme.ink).frame(height: 2).offset(y: 5) }
                             }
-                            .frame(minHeight: 44)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -136,6 +139,7 @@ struct LetterHeader: View {
 struct VenueRow: View {
     let venue: Venue
     var showTown = true
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
@@ -147,7 +151,8 @@ struct VenueRow: View {
                 Text(venue.line(showTown: showTown))
                     .font(Theme.font(13, relativeTo: .footnote))
                     .foregroundStyle(Theme.muted)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             Spacer(minLength: 4)
             Text("\(venue.events.count)")

@@ -72,7 +72,7 @@ struct WelcomeScreen: View {
         HStack(spacing: 6) {
             if page > 0 {
                 Button { go(page - 1) } label: {
-                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).frame(width: 32, height: 44, alignment: .leading)
+                    Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).frame(width: 44, height: 44, alignment: .leading).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back")
             }
@@ -148,7 +148,7 @@ struct WelcomeScreen: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("WHAT'S\u{00A0}\nON IN\u{00A0}")
-                    .font(.custom("HelveticaNeue-Bold", size: 62))
+                    .font(.custom("HelveticaNeue-Bold", fixedSize: 62))
                     .tracking(-2.6)
                     .lineSpacing(-8)
                     .accessibilityAddTraits(.isHeader)

@@ -8,7 +8,7 @@ enum Theme {
     static let ink = dynamic(light: 0x0E0E0E, dark: 0xF1EFE9)
     static let accent = dynamic(light: 0x1F3BFF, dark: 0x3B55FF)       // fills
     static let accentText = dynamic(light: 0x1F3BFF, dark: 0x8A9BFF)   // blue as text
-    static let muted = dynamic(light: 0x7D7970, dark: 0xA19C92)
+    static let muted = dynamic(light: 0x6B675F, dark: 0xA19C92)
     static let softInk = dynamic(light: 0x4A463F, dark: 0xD2CDC3)
     static let rule = dynamic(light: 0xD8D4CB, dark: 0x2E2D2A)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x1A1A18)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FeedScreen: View {
     @Environment(EventStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showTowns = false
     @State private var showFilters = false
     @State private var showRunning = false
@@ -65,7 +66,9 @@ struct FeedScreen: View {
                 }
             }
         }
-        .font(.custom("HelveticaNeue-Bold", size: size))
+        // Already the biggest thing on the page: growing it with the reader's
+        // text size only pushed the list off the screen.
+        .font(.custom("HelveticaNeue-Bold", fixedSize: size))
         .tracking(tracking)
         .foregroundStyle(Theme.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,12 +85,15 @@ struct FeedScreen: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
-                TextField("Search events, venues, towns", text: $store.query)
+                TextField("Search events, venues, towns", text: $store.query,
+                          prompt: Text("Search events, venues, towns").foregroundStyle(Theme.muted))
                     .font(Theme.font(17))
                     .autocorrectionDisabled()
                     .submitLabel(.search)
                 if store.isSearching {
-                    Button { store.query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    Button { store.query = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
                         .foregroundStyle(Theme.muted)
                         .accessibilityLabel("Clear search")
                 }
@@ -101,7 +107,8 @@ struct FeedScreen: View {
                 .opacity(store.isSearching ? 0.35 : 1)
                 .disabled(store.isSearching)
 
-            HStack(spacing: 8) {
+            let row = typeSize > .xLarge ? AnyLayout(FlowRow(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+            row {
                 Button { showTowns = true } label: {
                     Label(store.townSummary, systemImage: "mappin").lineLimit(1)
                 }
@@ -110,7 +117,7 @@ struct FeedScreen: View {
                 Button { showFilters = true } label: {
                     Text(store.activeFilterCount > 0 ? "Filters · \(store.activeFilterCount)" : "Filters")
                 }
-                Spacer(minLength: 0)
+                if typeSize <= .xLarge { Spacer(minLength: 0) }
                 let running = store.runningNow.count
                 if running > 0 {
                     Button { showRunning = true } label: { Text("Running now \(running)") }
@@ -129,7 +136,9 @@ struct FeedScreen: View {
     private var dateChips: some View {
         @Bindable var store = store
         return VStack(alignment: .leading, spacing: 8) {
-            ChipRow(spacing: 5) {
+            // Bigger text wraps onto more lines rather than shrinking to "T…".
+            let row = typeSize > .xLarge ? AnyLayout(FlowRow(spacing: 6)) : AnyLayout(ChipRow(spacing: 5))
+            row {
                 ForEach(DateFilter.chips, id: \.self) { chip in
                     let on = store.dateFilters.contains(chip)
                     Button {
@@ -139,8 +148,8 @@ struct FeedScreen: View {
                             .font(Theme.font(14, .bold, relativeTo: .subheadline))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .padding(.horizontal, 4)
-                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .padding(.horizontal, typeSize > .xLarge ? 12 : 4)
+                            .frame(maxWidth: typeSize > .xLarge ? nil : .infinity, minHeight: 44)
                             .foregroundStyle(on ? Theme.paper : Theme.ink)
                             .background(on ? Theme.ink : Color.clear)
                             .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
@@ -159,7 +168,7 @@ struct FeedScreen: View {
                                 Label(Day.label(d), systemImage: "xmark.circle.fill")
                                     .font(Theme.font(14, .bold, relativeTo: .subheadline))
                                     .foregroundStyle(Theme.accentText)
-                                    .frame(minHeight: 36)
+                                    .frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)
                             .accessibilityHint("Removes this day")
@@ -253,6 +262,36 @@ struct ChipRow: Layout {
     }
 }
 
+/// Left to right, onto a new line when the next one doesn't fit.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 8
+
+    private func frames(_ width: CGFloat, _ subviews: Subviews) -> (rects: [CGRect], size: CGSize) {
+        var rects: [CGRect] = [], x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            var s = v.sizeThatFits(.unspecified)
+            if s.width > width { s = v.sizeThatFits(.init(width: width, height: nil)) }
+            if x > 0, x + s.width > width { x = 0; y += line + spacing; line = 0 }
+            rects.append(CGRect(origin: .init(x: x, y: y), size: s))
+            x += s.width + spacing
+            line = max(line, s.height)
+            widest = max(widest, x - spacing)
+        }
+        return (rects, CGSize(width: widest, height: y + line))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        // A hair of slack: rounding must not push the last one to a new line.
+        for (v, r) in zip(subviews, frames(bounds.width + 0.5, subviews).rects) {
+            v.place(at: CGPoint(x: bounds.minX + r.minX, y: bounds.minY + r.minY), proposal: .init(r.size))
+        }
+    }
+}
+
 struct DayHeader: View {
     @Environment(EventStore.self) private var store
     let day: String
@@ -289,6 +328,10 @@ struct DayHeader: View {
 struct EventRow: View {
     @Environment(EventStore.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The time and date columns grow with the text in them.
+    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 48
+    @ScaledMetric(relativeTo: .subheadline) private var dateWidth: CGFloat = 78
     let event: Event
     var showDate = false
     /// The day it is listed under, for shows whose time changes by day.
@@ -299,19 +342,38 @@ struct EventRow: View {
     /// the same place and the line would only repeat the heading.
     var showVenue = true
 
+    private var whenText: String? { when ?? (showDate ? Day.labelYear(event.start) : time) }
+
+    /// What VoiceOver reads. The title is a button inside the row, and without
+    /// this the row was announced as a time and a place with no name.
+    private var spoken: String {
+        [event.title, whenText,
+         showVenue ? [event.venue, event.town].compactMap { $0 }.joined(separator: ", ") : nil,
+         event.tags.map(Category.name(for:)).joined(separator: ", "),
+         event.free == true ? "Free" : nil,
+         event.lastDay != event.start ? Day.line(for: event) : nil,
+         store.isSaved(event) ? "Saved" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
     private var time: String? { day.map { store.time(of: event, on: $0) } ?? event.time }
 
     var body: some View {
+        // At the accessibility sizes the time sits above the title: beside it,
+        // there would be room for two words a line.
+        let big = typeSize.isAccessibilitySize
+        let columns = big ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         HStack(alignment: .top, spacing: 12) {
+        columns {
             // labelYear, not label: a venue's programme runs years out, and
             // "Sat 12 Feb" with no year is a wrong answer on a 2028 date.
-            Text(when ?? (showDate ? Day.labelYear(event.start) : (time ?? "—")))
+            Text(whenText ?? "—")
                 .font(Theme.font(15, .bold, relativeTo: .subheadline))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(time == nil && !showDate ? Theme.muted : Theme.ink)
-                .frame(width: showDate ? 78 : 48, alignment: .leading)
+                .frame(width: big ? nil : showDate ? dateWidth : timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 // Same split as the site: the title goes to the organiser's
                 // page, the rest of the card opens the event page.
@@ -334,9 +396,9 @@ struct EventRow: View {
                     Text([event.venue, event.town].compactMap { $0 }.joined(separator: " · "))
                         .font(Theme.font(14, relativeTo: .subheadline))
                         .foregroundStyle(Theme.softInk)
-                        .lineLimit(2)
+                        .lineLimit(big ? nil : 2)
                 }
-                HStack(spacing: 8) {
+                FlowRow(spacing: 8) {
                     // Every category the event is filed under (primary first), so a
                     // dance class listed under Workshops says why it is there.
                     Kicker(text: event.tags.map(Category.name(for:)).joined(separator: " · "))
@@ -344,11 +406,12 @@ struct EventRow: View {
                     if event.lastDay != event.start { Kicker(text: Day.line(for: event)) }
                 }
             }
+        }
             Spacer(minLength: 0)
             Button { store.toggleSaved(event) } label: {
                 Image(systemName: store.isSaved(event) ? "heart.fill" : "heart")
                     .foregroundStyle(store.isSaved(event) ? Theme.accent : Theme.muted)
-                    .frame(width: 44, height: 44)
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(store.isSaved(event) ? "Remove from saved" : "Save")
@@ -358,6 +421,12 @@ struct EventRow: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1).padding(.leading, 16) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityActions {
+            Button(store.isSaved(event) ? "Remove from saved" : "Save") { store.toggleSaved(event) }
+            if let src = event.sourceURL { Button("Open the organiser's page") { openURL(src) } }
+        }
     }
 }
 
