@@ -94,7 +94,7 @@ struct TownReel: View {
         let name = reel[Self.wrap(k, n)].label.uppercased()
         let s = scale(Self.wrap(k, n))
         return Text(name + "\u{00A0}")   // keeps the last letter whole despite the tight tracking
-            .font(.custom("HelveticaNeue-Bold", size: fontSize))
+            .font(.custom("HelveticaNeue-Bold", fixedSize: fontSize))
             .tracking(tracking)
             .foregroundStyle(color)
             .fixedSize()
