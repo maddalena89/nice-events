@@ -824,7 +824,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
     title — and the dot after it goes with it. */
  .row .sub .etime,.row .sub .etime + .ssep{display:none}
  /* Which can leave the line holding nothing. Then it should take no room. */
- .row .sub:not(:has(.sdesc,.eprice)){display:none}
+ .row .sub:not(:has(.sdesc,.eprice,.salso)){display:none}
  .ttl a.tt{display:inline;padding:0;color:var(--ink);text-decoration:none}
  /* No arrow after the title (tried, felt like too much). Instead a title turns
     blue the moment it is pressed and stays blue until the source opens, so the
@@ -1303,7 +1303,8 @@ body.view-map::after{display:none}
       </div>
       {%- set at = e.time or ((e.showtimes or {}).get(e.start) or [""])[0] %}
       {%- if at or e.note %}
-      <div class="sub">{% if at %}<span class="etime">{{ at|e }}</span>{% if e.note %}<span class="ssep"> · </span>{% endif %}{% endif %}{% if e.note %}<span class="sdesc">{{ e.note|trim_ellipsis|e }}</span>{% endif %}</div>
+      {%- set body, again = e.note|split_repeat %}
+      <div class="sub">{% if at %}<span class="etime">{{ at|e }}</span>{% if body or again %}<span class="ssep"> · </span>{% endif %}{% endif %}{% if again %}<span class="salso">{{ again|e }}</span>{% if body %}<span class="ssep"> · </span>{% endif %}{% endif %}{% if body %}<span class="sdesc">{{ body|e }}</span>{% endif %}</div>
       {%- endif %}
     </div>
     <div class="where"><b>{{ e.town|e }}</b> <span>{{ e.venue|e if e.venue else "" }}</span></div>
@@ -2022,7 +2023,7 @@ function exhibRow(e, i, soonCut, newCut, from){
         <button class="sharebtn" data-fp="${esc(e.fingerprint)}" data-title="${esc(e.title)}" aria-label="Share ${esc(e.title)}" title="Share">${SHARE_SVG}</button>
         <button class="cardbtn" data-fp="${esc(e.fingerprint)}" aria-label="Shareable card for ${esc(e.title)}" title="Shareable card">${CARD_SVG}</button>
       </div>
-      ${desc?`<div class="sub">${desc}</div>`:""}
+      ${desc?`<div class="sub"><span class="sdesc">${desc}</span></div>`:""}
     </div>
     <div class="where"><b>${esc(e.town)}</b>
       <span>${e.venue?esc(e.venue):""}</span></div>
@@ -2248,8 +2249,11 @@ const kindName = e => {
   const raw = (e.venue || "").trim();
   return ADDRESSY.test(fold(raw).replace(/[^a-z0-9 ]+/g, " ").trim()) ? "" : raw;
 };
+// e.q holds the words the description cleaner took off the row — the leading
+// "Visite guidée ·", the commune the town field spells differently. They are
+// not shown anywhere, but someone typing them is asking for this event.
 const hay = e => e._hay || (e._hay = words(
-  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${tagsOf(e).map(catWords).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
+  `${e.title} ${e.town} ${e.venue||""} ${e.address||""} ${e.note||""} ${e.q||""} ${tagsOf(e).map(catWords).join(" ")} ${audOf(e).map(k=>AUD[k]||"").join(" ")}`)
   + kindMarks(kindName(e), tagsOf(e)));
 // The query is a LIST of words, all of which must appear — which is what the app
 // has done all along (ios/WhatsOnNice/EventStore.swift, matches()). As one
@@ -2716,11 +2720,14 @@ function render(){
     // Time comes from the structured `time` field (false midnights already
     // dropped), shown the same way for every event, then the description. This is
     // what used to be baked inconsistently into the note text.
-    // Without its trailing ellipsis: the row clamps to one line and adds its
-    // own, and a description the shortener had already cut ended "pas que……".
-    // The card still shows the note whole, ellipsis and all.
-    const desc = e.cancelled ? esc(e.cancel_note||"Annulé")
-      : (e.note ? esc(e.note.replace(/\s*(\u2026|\.\.\.)$/, "")) : "");
+    // "Also on 26 Feb, 2 Apr" is the site's own, and the only place the row
+    // says the event plays again. It comes off the description and goes in
+    // front of it, because the line clamps to one and whatever sits at the end
+    // is what gets cut: 41 rows lost their repeat dates to that clamp.
+    const m = e.cancelled ? null : (e.note||"").match(/^(.*?)\s*·\s*((?:Also|Aussi)\b.*)$/s);
+    const again = m ? esc(m[2]) : "";
+    const body = m ? m[1] : (e.note||"");
+    const desc = e.cancelled ? esc(e.cancel_note||"Annulé") : esc(body);
     const at = e.cancelled ? "" : timesOn(e, slot).join(", ");
     const tm = at ? `<span class="etime">${esc(at)}</span>` : "";
     // Price sits with the time, because "when and how much" is one question.
@@ -2731,7 +2738,8 @@ function render(){
     // narrow layout can drop the time and its dot together: that layout shows
     // the time in a column of its own, and printing it again here read as a
     // stutter the moment descriptions stopped being hidden on phones.
-    const sub = [tm, pr, desc && `<span class="sdesc">${desc}</span>`]
+    const sub = [tm, pr, again && `<span class="salso">${again}</span>`,
+                 desc && `<span class="sdesc">${desc}</span>`]
       .filter(Boolean).join(`<span class="ssep"> · </span>`);
     html.push(`<li class="${cls}" data-fp="${esc(e.fingerprint)}">
       <div class="idx">${String(i).padStart(2,"0")}</div>

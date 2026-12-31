@@ -1369,15 +1369,57 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     aud = audiences(d.get("title"), full, d.get("source"))
     if aud:
         d["aud"] = aud
-    # Then clean it (lead.py): drop the keyword dump several feeds put in front
-    # of their own sentence, unglue a word welded to the full stop before it,
-    # and throw away the 96 descriptions that say nothing a reader could use —
-    # "Technology", "Grasse", "Exhibition Poetry". That was tolerable while a
-    # description only appeared once you had opened an event; it is not, now
-    # that the first line shows in the list.
-    d["note"] = lead.tidy(_shorten(full), d.get("title") or "")
+    # Kept whole and uncleaned here. Cleaning happens at the end of build(),
+    # once the duplicates are resolved and the site's own "Also on 5 Jan" tail
+    # is on: see _clean_notes().
+    d["note"] = full
 
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
+
+
+def _clean_notes(events: list[dict]) -> None:
+    """Make each description fit to be read, as the last thing before publishing.
+
+    Last, and not when the row was read, for two reasons the first attempt got
+    wrong. Cleaning early changed which of two duplicate rows looked richer —
+    emptying a note drops its score by one — and ten listings ended up carrying
+    another source's title, link and category. Two separate shows called "Les
+    Diaboliques" merged into one, and a reader going on the second date was
+    sent to the first one's page.
+
+    And the site's own "Also on 10 Apr" is appended after de-duplication, so
+    cleaning before it meant lead.py's guard for that tail never once fired.
+
+    The source's text is cleaned and then shortened, in that order: shortening
+    first spent the 150 characters on the keyword dump and left nothing but the
+    dump behind, which emptied the description of 81 listings outright.
+    """
+    for e in events:
+        raw = (e.get("note") or "").strip()
+        if not raw:
+            continue
+        # Our own tail is split off before the length limit, never after: it is
+        # the only place the row says the event repeats.
+        parts = [p.strip(" ·-–—") for p in raw.split(" · ")]
+        tail = []
+        while parts and lead._OURS.match(parts[-1]):
+            tail.insert(0, parts.pop())
+        body = " · ".join(parts)
+        row = " ".join(filter(None, (
+            e.get("town"), e.get("venue"),
+            DISPLAY_CATEGORIES.get(e.get("category"), e.get("category") or ""))))
+        clean = _shorten(lead.tidy(body, e.get("title") or "", row))
+        # What cleaning removed still answers in the search box. Without this,
+        # dropping "Visite guidée ·" from in front of a sentence took 43
+        # walking tours out of the results for "visite guidée".
+        lost = lead.lost_words(body, clean)
+        if lost:
+            e["q"] = lost
+        note = " · ".join(filter(None, [clean] + tail))
+        if note:
+            e["note"] = note
+        else:
+            e.pop("note", None)
 
 
 def _source_report(conn: sqlite3.Connection, events: list[dict]) -> dict:
@@ -2020,6 +2062,9 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # group out of 428, because venues.canonicalise() has already folded the
     # spellings upstream.
     venue_list = venues.index(events, date.today().isoformat())
+    # Last of all, so the duplicates are long settled and the site's own
+    # "Also on …" is already on the end of the line it protects.
+    _clean_notes(events)
     stats = db.stats(conn)
 
     out = Path(out_dir)
@@ -2065,9 +2110,12 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         loader=FileSystemLoader(TPL_DIR),
         autoescape=select_autoescape(["html"]),
     )
-    # The row clamps a description to one line and adds its own ellipsis, so a
-    # description the shortener had already cut would end "pas que……".
-    env.filters["trim_ellipsis"] = lambda t: re.sub(r"\s*(…|\.\.\.)$", "", t or "")
+    # The server-rendered seed rows split the site's own "Also on …" off the
+    # description exactly as the page's own row builder does, so the two agree
+    # before and after the first render.
+    env.filters["split_repeat"] = lambda t: (
+        (m.group(1), m.group(2)) if (m := re.match(
+            r"^(.*?)\s*·\s*((?:Also|Aussi)\b.*)$", t or "", re.S)) else (t or "", ""))
     tpl = env.get_template("index.html.jinja")
 
     # Supabase first: it's the only mode a passer-by can use without an account.

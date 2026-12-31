@@ -2,16 +2,21 @@
 
 These are all real strings from the feed, kept verbatim.
 """
-from niceevents.lead import echoes_title, says_nothing, tidy
+from niceevents.lead import echoes_title, says_nothing, tidy, lost_words
 
 
 # --- the ones that say nothing a reader could use -------------------------
 
 def test_a_bare_category_label_is_dropped():
-    # The chip on the same row already says "Exhibitions & shows".
-    assert tidy("Exhibition Poetry", "Ladislas Kijno : La poésie de la matière") == ""
-    assert tidy("Conference Various arts", "UVIA conferences") == ""
-    assert tidy("Competitive sport Equestrian sports", "Horseracing Winter Meeting") == ""
+    # Only when the row already carries every word of it — see
+    # test_a_label_on_its_own_is_the_description for why the rule is this
+    # narrow. "Poetry" is nowhere else on this row, so the label stays.
+    assert tidy("Exhibition Poetry", "Ladislas Kijno : La poésie de la matière",
+                "Nice Exhibition") == "Exhibition Poetry"
+    assert tidy("Conference Various arts", "UVIA conferences",
+                "Nice Conference Various arts") == ""
+    assert tidy("Competitive sport Equestrian sports", "Horseracing Winter Meeting",
+                "Cagnes Competitive sport Equestrian sports") == ""
 
 
 def test_a_bare_town_name_is_dropped():
@@ -21,7 +26,8 @@ def test_a_bare_town_name_is_dropped():
 
 def test_a_line_that_only_repeats_the_title_is_dropped():
     assert tidy("Club de lecture", "Club de lecture") == ""
-    assert tidy("Marché de Noël · medium-sized market", "Marché de Noël") == ""
+    assert tidy("Marché de Noël · medium-sized market",
+                "Marché de Noël") == "medium-sized market"
 
 
 def test_a_short_line_with_no_verb_is_still_kept_when_it_says_something():
@@ -114,3 +120,52 @@ def test_echoes_title():
     assert not echoes_title("Concert de jazz", "Jazz")
     assert not echoes_title("", "Jazz")
     assert not echoes_title("Jazz", "")
+
+
+# What the review of the first version turned up: every one of these shipped
+# wrong on the live site for the length of one deploy.
+
+def test_a_label_on_its_own_is_the_description():
+    # 87 listings went out with nothing at all on the row because of this, and
+    # for a third of them the label was the only word naming the genre.
+    assert tidy("Magie / Mentalisme", "Spirit", "Nice Stage & theatre") == "Magie / Mentalisme"
+    assert tidy("Improvisation", "Match Impro", "Nice Stage & theatre") == "Improvisation"
+    assert tidy("Comédie / Café-théâtre / Boulevard", "L'Avare de Molière",
+                "Nice Stage & theatre") == "Comédie / Café-théâtre / Boulevard"
+    assert tidy("Lecture théâtralisée", "Les Diaboliques (Partie 1)",
+                "Nice Stage & theatre") == "Lecture théâtralisée"
+
+
+def test_a_label_the_row_already_carries_still_goes():
+    assert tidy("Grasse", "Marché provençal", "Grasse Brocantes & fêtes") == ""
+
+
+def test_a_middle_dot_inside_a_word_is_not_a_separator():
+    # "la promesse du G · I · R · A · F · E" shipped as "la promesse du G".
+    out = tidy("Méthode simple : telle est la promesse du G · I · R · A · F · E, le Groupe", "L'ART")
+    assert "G·I·R·A·F·E" in out
+    # French inclusive spelling, same mechanism.
+    assert "habitant·e·s" in tidy("menés avec les habitant · e · s de Mougins", "Obscura")
+
+
+def test_a_dotted_acronym_survives_the_glued_full_stop_fix():
+    assert tidy("Avec des artistes du Centre d'Art Lyrique (C.A.L.M)",
+                "Afterwork") == "Avec des artistes du Centre d'Art Lyrique (C.A.L.M)"
+    assert tidy("dans le cadre des M.I.I.M du M.A.A.C", "Niki") == "dans le cadre des M.I.I.M du M.A.A.C"
+    # And still frees a word genuinely welded to the stop before it.
+    assert tidy("de Jean Chris.Une bimbo", "X") == "de Jean Chris. Une bimbo"
+
+
+def test_the_row_never_opens_on_a_dangling_conjunction():
+    # "Decibels Productions · et Jefe Productions." published as "et Jefe
+    # Productions." — the whole visible line, starting mid-sentence.
+    assert tidy("Decibels Productions · et Jefe Productions.",
+                "Ninho Quattro Tour").startswith("Decibels")
+
+
+def test_the_words_cleaning_removed_are_handed_to_the_search_index():
+    raw = "Visite guidée · Arpentons l'ancienne avenue de la gare."
+    clean = tidy(raw, "L'avenue Jean Médecin")
+    assert clean == "Arpentons l'ancienne avenue de la gare."
+    assert "guidee" in lost_words(raw, clean)
+    assert "visite" in lost_words(raw, clean)
