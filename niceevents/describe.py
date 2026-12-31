@@ -378,6 +378,10 @@ def _strip_phone(line: str) -> str:
     return left if len(left.split()) >= 4 else ""
 
 
+#: A joining word with nothing after it.
+_DANGLING = re.compile(r"[\s,;:]+(?:et|ou|and|or|&|sur|via|par)\s*\.?$", re.I)
+
+
 def _strip_email(line: str) -> str:
     """The same rule for an e-mail address: it stays on a line that says what
     it is for ("CONTACT : …", "Inscriptions : …"), and goes from one that does
@@ -411,7 +415,9 @@ def _drop_urls(line: str, keep_short: bool) -> str:
         kept.append(p)
     out = " ".join(s.strip() for s in kept if s.strip())
     out = re.sub(r"\(\s*\)|\[\s*\]", "", out)
-    return re.sub(r"\s+([.,;!?])", r"\1", out).strip(" :-–")
+    out = re.sub(r"\s+([.,;!?])", r"\1", out).strip(" :-–")
+    # "Billetterie Weezevent, Billet Reduc et <a link>": the "et" goes with it.
+    return _DANGLING.sub("", out) if parts[-1].strip(" .") == "" else out
 
 
 def _shouted(t: str) -> bool:
@@ -451,6 +457,8 @@ def _line(raw: str, full: bool = True) -> str:
     t = _SPACE_PUNCT.sub(r"\1", t)
     t = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", t))
     t = re.sub(r"\(\s*\)", "", t)
+    # A bracket opened where a stored note was cut: "Register here[…".
+    t = re.sub(r"\s*[\[(]\s*(…?)$", r"\1", t)
     t = re.sub(r"\s{2,}", " ", t).strip(" ·-–—|")
     if not re.search(r"[A-Za-zÀ-ÿ]{2}", t):
         return ""
@@ -712,7 +720,7 @@ _ADDRESS = re.compile(
 
 _SENT_END = re.compile(r"(?:(?<=[.!?…])|(?<=[.!?…][\"»”)]))\s+(?=[A-ZÀ-ÝŒÆ«\"“(\d])")
 _ABBREV_END = re.compile(
-    r"(?:\b(?:M|Mme|Mlle|Dr|St|Ste|etc|av|bd|ex|env|cf|vs|No|vol|tél|tel|J\.-C)|\b[A-Z])\.$")
+    r"(?:\b(?:M|Mme|Mlle|Dr|St|Ste|etc|av|bd|ex|env|cf|vs|No|vol|tél|tel|J\.-C|op|Op)|\b[A-Z])\.$")
 
 
 def sentences(text: str) -> list[str]:
@@ -765,7 +773,8 @@ def _candidates(text: Optional[str]) -> list[tuple[str, bool]]:
         sents = sentences(ln)
         for raw in sents:
             s = _line(raw, full=False)
-            if not s:
+            # "DJ :" with the name gone, "Au programme :" with the list below.
+            if not s or (s.endswith(":") and len(s.split()) <= 3):
                 continue
             # A few words in capitals with nothing after them on the line, or
             # a few words on a line of their own above the text: a heading.
@@ -786,7 +795,9 @@ def _run(parts: list[str]) -> str:
     out = ""
     for p in parts:
         if out and not _closed(out):
-            out += "."
+            # "Milonga de 20h30 à 23h30" / "avec auberge espagnole": the second
+            # line carries the first one on.
+            out += "," if p[:1].islower() and out[-1] not in ",;:" else "."
         out = f"{out} {p}".strip()
     return out
 

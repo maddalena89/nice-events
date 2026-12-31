@@ -31,7 +31,7 @@ from typing import Iterator, Optional
 from zoneinfo import ZoneInfo
 
 from .. import describe
-from ..models import Event, canon_town, classify, stage_or_concert
+from ..models import Event, canon_town, classify, stage_concert_scores, stage_or_concert
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -133,20 +133,32 @@ def _category(title: str, kw: str, venue: Optional[str], desc: str, full: str = 
     def first(*parts):
         return next((c for c in (classify(x) for x in parts if x) if c != "autre"), "autre")
 
+    # A title that says what the event is, is believed: a box office does sell
+    # a children's carnival and a talk. A word in the blurb is not: nothing a
+    # box office sells is a meetup or a market because its text says "il y a
+    # des rencontres qui changent une vie" or "fête ses 70 ans".
+    def shown(c: str) -> str:
+        return "autre" if ticketed and c in ("social", "marche", "business", "atelier") else c
+
     cat = first(title.split(" @ ")[0], kw)
-    kind = stage_or_concert(f"{title}\n{desc}\n{full}") if (full or desc) else None
-    # Nothing a box office sells is a meetup, a market or a networking evening,
-    # whatever word its title tripped on ("…jamais rencontré Jacques Higelin").
-    if ticketed and cat in ("social", "marche", "business", "atelier"):
-        cat = "autre"
     if cat != "autre":
         return cat
-    if kind:
-        return kind
+    # The feed that drops its line breaks welds its words too ("KazaMise en
+    # scène : KazaDurée"), and a welded word is not counted.
+    text = describe._unweld(f"{title}\n{desc}\n{full}") if (full or desc) else ""
+    kind = stage_or_concert(text)
     place, blurb = first(venue), first(desc or full[:400])
+    # The long text settles a show's kind. It does not get to overrule a place
+    # or a blurb that says the event is something else: the text of a museum's
+    # exhibition talks of "mise en scène" and "humour" as well.
+    if kind and (ticketed or {place, blurb} <= {"autre", "scene", "concert"}):
+        return kind
     if place == "scene" and blurb == "concert":
-        return "concert"
-    return place if place != "autre" else blurb
+        # …unless the whole text leans to the stage: a comedian who jokes
+        # about playing reggae is still a comedian.
+        stage, concert = stage_concert_scores(text)
+        return "concert" if concert > stage else "scene"
+    return shown(place if place != "autre" else blurb)
 
 
 #: Agendas on OpenAgenda that are a box office's feed. Their listings are

@@ -602,6 +602,9 @@ def _fold(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", strip_accents(text or "").lower()).strip()
 
 
+_JOINED = re.compile(r"(?:d['’]|l['’]|de |du |des |à |au |aux |en |sur |sous |lès |et )")
+
+
 def _fill_facts(e: dict, hit: dict, boilerplate: set) -> None:
     """Description, price and the venue's own name, from the event's page.
 
@@ -625,14 +628,25 @@ def _fill_facts(e: dict, hit: dict, boilerplate: set) -> None:
     if not place:
         return
     have = e.get("venue") or ""
+    tail = ""
     if not have:
         e["venue"] = place
     elif have != place and _fold(have).startswith(_fold(place) + " ") and len(_fold(place)) >= 5:
+        # What followed the name. "Domaine skiable d'Auron" goes on with a
+        # joining word: that is still the name, and it is left whole. "Salle
+        # de Cinéma La Bolline" goes on with the hamlet, which is where it is.
+        words = have.split()
+        tail = " ".join(words[len(place.split()):]).strip(" ,-–")
+        if _JOINED.match(tail):
+            return
         e["venue"] = place
-    if e.get("venue") == place and hit.get("street") and not e.get("address") \
-            and _fold(hit["street"]) != _fold(place):
-        from .venues import _address_case
+    if e.get("venue") != place or e.get("address"):
+        return
+    from .venues import _address_case
+    if hit.get("street") and _fold(hit["street"]) != _fold(place):
         e["address"] = _address_case(hit["street"])
+    elif tail and _fold(tail) != _fold(e.get("town") or ""):
+        e["address"] = tail
 
 
 def apply(events: list[dict], cache: dict[str, dict]) -> int:

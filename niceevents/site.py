@@ -38,7 +38,7 @@ from . import quality, venues
 from .audience import AUDIENCES, audiences
 from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_type, classify,
                      stage_or_concert,
-                     out_of_area,
+                     out_of_area, names_a_town_elsewhere,
                      ld_datetime, paris_offset,
                      extra_categories, slugify,
                      weekly_weekdays)
@@ -709,6 +709,11 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
         out.append(base)
     out.sort(key=lambda e: (e["start"], e.get("title", "")))
     return out
+
+
+#: A box office's agenda on OpenAgenda, read off the listing's own address.
+_BOX_OFFICE_URL = re.compile(
+    r"openagenda\.com/[\w-]*(?:fnac|seeticket|ticketmaster|digitick|francebillet|billetreduc)[\w-]*/", re.I)
 
 
 def _fill_gaps(base: dict, m: dict, fields: tuple) -> None:
@@ -1446,6 +1451,14 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         raw_note = _tidy_text(d.get("note") or "")
         from_label = category_from_type(d.get("note")) if _is_label_only(raw_note) else None
         guess = from_label or classify(d.get("title"), d.get("venue"))
+        # A box office's listing is a show. Its scraper refuses to call one a
+        # meetup or a market on the strength of a word in its blurb ("fête ses
+        # 70 ans"), and left it here in the catch-all; reading the same blurb
+        # again below must not undo that. The title is believed, as there.
+        ticketed = src == "openagenda" and (credit or bool(_BOX_OFFICE_URL.search(d.get("url") or "")))
+
+        def shown(c: str) -> str:
+            return "autre" if ticketed and c in ("social", "marche", "business", "atelier") else c
         # Still nothing: read the description. A title alone is often just a
         # performer's name — "Luc Langevin", "Prom'Classic", "Lou Queernaval"
         # say nothing, while their descriptions say "spectacle", "compétition
@@ -1453,7 +1466,7 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         # better signal when it has one, and a long description can mention a
         # word that belongs to some other evening.
         if guess == "autre" and not _is_label_only(raw_note):
-            from_note = classify(_note_full(d.get("note")), None)
+            from_note = shown(classify(_note_full(d.get("note")), None))
             if from_note != "autre":
                 guess = from_note
         # A box-office listing titled with a performer's name and nothing
@@ -2213,11 +2226,15 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # the source, but that only helps rows written after the fix, and the source
     # in question is the one that is broken — so it would never rewrite them.
     # Applied here, they are gone at the next build.
-    away = [d for d in dicts if out_of_area(d.get("town"))]
+    # The same for a row whose town is right for its calendar and wrong for the
+    # event: the place it was given is "Aix-en-Provence, France".
+    def _away(d: dict) -> bool:
+        return out_of_area(d.get("town")) or names_a_town_elsewhere(d.get("venue"))
+    away = [d for d in dicts if _away(d)]
     if away:
-        dicts = [d for d in dicts if not out_of_area(d.get("town"))]
-        print(f"  {len(away)} event(s) dropped: "
-              f"{', '.join(sorted({d['town'] for d in away}))} are outside the 06")
+        dicts = [d for d in dicts if not _away(d)]
+        where = sorted({d["town"] if out_of_area(d.get("town")) else str(d.get("venue")) for d in away})
+        print(f"  {len(away)} event(s) dropped: {', '.join(where)} are outside the 06")
     # Cancelled events stay as their own struck-through row, and must NOT be folded
     # into a collapsed range, or a single cancelled date would disappear into an
     # otherwise-active run of the same event.

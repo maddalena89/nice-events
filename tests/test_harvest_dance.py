@@ -36,6 +36,11 @@ def test_scope_keeps_06_drops_elsewhere_and_foreign():
     assert _in_scope(None, None, "Herräng, 763 71 Herräng, Suède") is False
     # No address at all: a local feed's practice — let the default town place it.
     assert _in_scope(None, None, "") is True
+    # A French town outside the 06, with no postcode to say so.
+    assert _in_scope(None, None, "Aix-en-Provence, France") is False
+    assert _in_scope(None, None, "Salle des fêtes, Marseille") is False
+    assert _in_scope(None, None, "Alba, Nice") is True          # a place in Nice with an Italian town's name
+    assert _in_scope(None, None, "Le Volume, 6 rue Défly") is True
 
 
 def test_from_ics_drops_out_of_area_event():

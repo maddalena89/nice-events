@@ -310,6 +310,10 @@ def extra_categories(title: Optional[str], primary: str) -> list[str]:
     return out
 
 
+_MET = re.compile(
+    r"\b(?:jamais|avais|avait|avez|avoir|avons|ont|aurai[st]|ai)\s+rencontre(?:e|s|es)?\b", re.I)
+
+
 def classify(*parts: Optional[str]) -> str:
     """Guess a category from any text we have (title, type label, venue).
 
@@ -320,6 +324,10 @@ def classify(*parts: Optional[str]) -> str:
     not classifying.
     """
     kept = strip_accents(" ".join(p for p in parts if p))   # for the cased rules
+    # "Et si je n'avais jamais rencontré Jacques Higelin" is a play, and its
+    # title in capitals has no accent to tell the verb from the noun. After an
+    # auxiliary it is the verb, and a meeting that happened is not a meetup.
+    kept = _MET.sub(" ", kept)
     hay = kept.lower()
     for rx, cat, cased in _COMPILED_RULES:
         if rx.search(kept if cased else hay):
@@ -364,6 +372,8 @@ _STAGE_WORDS: list[tuple[str, float]] = [
     (r"improvisation", 1), (r"l'histoire d", 1), (r"une histoire", 1), (r"texte", 0.5),
     # an opera is staged, however much orchestra its blurb has
     (r"operas?", 2.5), (r"lyrique", 1), (r"livret", 1.5), (r"operette", 2),
+    # paper theatre for children, and the words of somebody telling a life
+    (r"kamishibai", 2), (r"peripeties", 1), (r"epopee", 0.5),
 ]
 _CONCERT_WORDS: list[tuple[str, float]] = [
     (r"en concert", 1), (r"concerts?", 2), (r"en live", 1.5), (r"albums?", 2),
@@ -379,9 +389,29 @@ _CONCERT_WORDS: list[tuple[str, float]] = [
     (r"best of", 1), (r"(?:world|farewell|summer|acoustic|best of) tour", 1), (r"tour 20\d\d", 1.5),
     (r"repertoire", 1), (r"musique", 1), (r"musical(?:e|es|ux)?", 0.5), (r"groupe", 0.5),
     (r"festival", 0.5), (r"scene musicale", 1.5), (r"spotify", 1.5), (r"streams?", 1),
+    # an evening of other people's hits: "les refrains que tout le monde chante"
+    (r"refrains?", 1), (r"dancefloors?", 0.5), (r"playlists?", 0.5), (r"morceaux", 0.5),
 ]
 _STAGE_RX = [(re.compile(rf"(?<![a-z]){w}(?![a-z])"), n) for w, n in _STAGE_WORDS]
 _CONCERT_RX = [(re.compile(rf"(?<![a-z]){w}(?![a-z])"), n) for w, n in _CONCERT_WORDS]
+
+
+#: "Pomelo sort de ses albums jeunesse": a picture book, not a record.
+_NOT_A_RECORD = re.compile(r"albums? (?:jeunesse|illustres?|photos?|pour enfants|de bd)")
+
+
+def stage_concert_scores(text: Optional[str]) -> tuple[float, float]:
+    """How much a text talks like a stage show, and how much like a concert."""
+    hay = _NOT_A_RECORD.sub(" ", strip_accents(text or "").lower())
+    hay = hay.replace("comedie musicale", "comedie-musicale ").replace("comedie-musicale", "comedie musicale #")
+    # Counted once: "comédie musicale" is not also a "comédie". A singer whose
+    # blurb lists "films, séries, comédie musicale…" among the things she has
+    # done was being filed as a play on the strength of that one phrase.
+    musicals = hay.count("comedie musicale #")
+    bare = hay.replace("comedie musicale #", " ")
+    stage = sum(n for rx, n in _STAGE_RX if rx.search(bare)) + (2 if musicals else 0)
+    concert = sum(n for rx, n in _CONCERT_RX if rx.search(bare))
+    return stage, concert
 
 
 def stage_or_concert(text: Optional[str]) -> Optional[str]:
@@ -393,18 +423,9 @@ def stage_or_concert(text: Optional[str]) -> Optional[str]:
     "Comédie musicale" is a stage show that happens to be sung, so its words
     are read as stage before the bare "musicale" can count for the concert.
     """
-    hay = strip_accents(text or "").lower()
-    if len(hay) < 40:
+    if len(strip_accents(text or "")) < 40:
         return None
-    hay = hay.replace("comedie musicale", "comedie-musicale ").replace("comedie-musicale", "comedie musicale #")
-    # Counted once: "comédie musicale" is not also a "comédie". A singer whose
-    # blurb lists "films, séries, comédie musicale…" among the things she has
-    # done was being filed as a play on the strength of that one phrase.
-    musicals = hay.count("comedie musicale #")
-    stage = sum(n for rx, n in _STAGE_RX if rx.search(hay.replace("comedie musicale #", " ")))
-    stage += 2 if musicals else 0
-    hay_c = hay.replace("comedie musicale #", " ")
-    concert = sum(n for rx, n in _CONCERT_RX if rx.search(hay_c))
+    stage, concert = stage_concert_scores(text)
     if stage >= 2 and stage - concert >= 1.5:
         return "scene"
     # A higher bar for the concert: a play about a singer uses every word a
@@ -559,6 +580,26 @@ OUT_OF_AREA = {
 def out_of_area(town: Optional[str]) -> bool:
     """True when a town is plainly outside the département this site covers."""
     return bool(town) and slugify(town) in OUT_OF_AREA
+
+
+#: Names on that list that a bar or a shop in Nice could carry as well.
+_ALSO_A_NAME = {"alba", "gap", "milan"}
+
+
+def names_a_town_elsewhere(place: Optional[str]) -> bool:
+    """True when a place written as free text names a town outside the
+    département and none inside it: "Aix-en-Provence, France", "Salle des
+    fêtes, Marseille".
+
+    A calendar that gives only that as its location has no postcode to go by,
+    and the event then takes the calendar's own town: a swing festival in Aix
+    was listed in Nice for a month. A name that is also a shop's does not
+    count when it stands first or alone, where a venue's name goes."""
+    parts = [p.strip() for p in re.split(r"[,\n]", place or "") if p.strip()]
+    if not parts or any(is_town(p) for p in parts):
+        return False
+    return any(out_of_area(p) and (i > 0 or slugify(p) not in _ALSO_A_NAME)
+               for i, p in enumerate(parts))
 
 
 def canon_town(raw: Optional[str], postcode: Optional[str] = None) -> str:

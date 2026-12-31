@@ -268,3 +268,22 @@ def test_the_description_budget_is_a_ceiling_and_soonest_events_go_first(tmp_pat
         assert details.fetch_missing(conn, budget=0, pages=web, today=today, desc_budget=2)[0] == 2
         assert web.asked == [urls[4], urls[3]]
         assert details.fetch_missing(conn, budget=0, pages=web, today=today, desc_budget=0)[0] == 0
+
+
+def test_what_follows_the_place_name_is_kept_or_is_the_name():
+    from niceevents import details as D
+
+    def run(venue, place, street=None, town="Valdeblore"):
+        e = {"venue": venue, "town": town}
+        D._fill_facts(e, {"place": place, "street": street}, set())
+        return e.get("venue"), e.get("address")
+
+    # The hamlet behind the name is where the hall is: it becomes the address.
+    assert run("Salle de Cinéma La Bolline", "Salle de Cinéma") == ("Salle de Cinéma", "La Bolline")
+    # A joining word means the name goes on, so the venue is left as it was.
+    assert run("Domaine skiable d'Auron", "Domaine skiable", town="Auron") == ("Domaine skiable d'Auron", None)
+    # The page's own street wins over what was run on behind the name.
+    assert run("Auditorium Joseph Raybaud Place de la République", "Auditorium Joseph Raybaud",
+               "Place de la République", "Levens") == ("Auditorium Joseph Raybaud", "place de la République")
+    # The town said twice is not an address.
+    assert run("Front de neige La Colmiane", "Front de neige", None, "La Colmiane") == ("Front de neige", None)

@@ -143,3 +143,23 @@ def test_a_postcode_or_a_seating_code_is_not_a_venue():
     venues.canonicalise(rows)
     assert "venue" not in rows[0] and "venue" not in rows[1]
     assert rows[2]["venue"] == "Le 109"          # digits in a real name are fine
+
+
+# ------------------------------------------------ a place that is another town
+
+def test_a_place_that_names_a_town_elsewhere():
+    from niceevents.models import names_a_town_elsewhere as away
+    assert away("Aix-en-Provence, France")
+    assert away("Salle des fêtes, Marseille")
+    assert away("Marseille")
+    # A town in the 06 is named too, or nothing is named at all.
+    assert not away("Alba, Nice")
+    assert not away("Le Volume, 6 rue Défly")
+    assert not away("") and not away(None)
+    # A shop's name first or alone is a venue, not a town.
+    assert not away("Gap") and not away("Milan, 12 rue de France")
+
+
+def test_lycee_and_hopital_get_their_accents():
+    assert clean("Lycee Massena", "Nice")[0] == "Lycée Massena"
+    assert clean("Hopital Pasteur 2", "Nice")[0] == "Hôpital Pasteur 2"

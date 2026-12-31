@@ -462,3 +462,23 @@ def test_an_address_or_a_number_stays_only_where_the_text_says_what_it_is_for():
     assert D.clean("Un atelier d'écriture à l'hôtel de ville 06 12 34 56 78") \
         == "Un atelier d'écriture à l'hôtel de ville"
     assert "06 12 34 56 78" in D.clean("Renseignements au 06 12 34 56 78")
+
+
+# ----------------------------------------------- small faults found in a sample
+
+def test_a_line_in_lower_case_carries_the_one_before_it_on():
+    out = D.summary("Milonga de 20h30 à 23h30\navec auberge espagnole\nDJ :\n6€ (adhérents) / 8€ (non adhérents)")
+    assert out.startswith("Milonga de 20h30 à 23h30, avec auberge espagnole.")
+    assert "DJ" not in out                      # a label with nothing after it
+
+
+def test_a_joining_word_goes_with_the_link_it_led_to():
+    out = D.clean("Billetterie Weezevent, Billet Reduc et "
+                  "https://www.example.org/place-spectacle/ticket-evenement/tango-amor-12345678?utm=x")
+    assert out == "Billetterie Weezevent, Billet Reduc"
+
+
+def test_an_opus_number_does_not_end_the_sentence():
+    out = D.summary("Concerto pour piano n°5 en mi bémol majeur, « L'Empereur », op. 73. "
+                    "Holly Hyun Choe dirige l'orchestre.")
+    assert "op. 73." in out

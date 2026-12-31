@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from .. import describe
-from ..models import Event, canon_town, classify, slugify
+from ..models import Event, canon_town, classify, names_a_town_elsewhere, out_of_area, slugify
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -473,7 +473,9 @@ def _in_scope(city: Optional[str], postcode: Optional[str], loc: str) -> bool:
         return False
     if postcode:
         return postcode.startswith("06")
-    return True
+    # No postcode. "Aix-en-Provence, France" has none, and a swing festival
+    # there was listed as being in Nice, the calendar's own town.
+    return not (out_of_area(city) or names_a_town_elsewhere(loc))
 
 
 # ------------------------------------------------------- recurrence (RRULE)

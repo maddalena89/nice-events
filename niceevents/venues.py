@@ -96,6 +96,7 @@ _ACCENTS = {
     "mediatheque": "Médiathèque", "bibliotheque": "Bibliothèque",
     "cinematheque": "Cinémathèque", "cathedrale": "Cathédrale",
     "chateau": "Château", "barriere": "Barrière", "ecole": "École",
+    "lycee": "Lycée", "hopital": "Hôpital",
 }
 _ACCENT_RE = re.compile(r"\b(%s)\b" % "|".join(_ACCENTS), re.I)
 
