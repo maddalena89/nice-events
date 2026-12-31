@@ -1588,7 +1588,40 @@ def _clean_notes(events: list[dict]) -> dict[str, str]:
         whole = describe.join(blurb if line else "", long)
         if whole and e.get("fingerprint") and describe.says_more(whole, clean):
             full_text[e["fingerprint"]] = whole
+            e["more"] = 1               # the page asks for the text only when there is one
     return full_text
+
+
+#: The long texts are published in this many small files, so opening one event
+#: costs a few kilobytes and not the whole set (over a megabyte once every
+#: source sends its text). The page computes the same number from the event's
+#: id: change it here and in the template's shardOf() together.
+DESC_SHARDS = 64
+
+
+def desc_shard(fingerprint: str) -> int:
+    """Which file an event's long text is in. Plain arithmetic on purpose: the
+    page has to arrive at the same answer in a line of JavaScript."""
+    return sum(ord(c) for c in str(fingerprint)) % DESC_SHARDS
+
+
+def _write_descriptions(out: Path, descriptions: dict[str, str]) -> None:
+    """descriptions.json, whole, for anything that wants them all at once (the
+    app, a check), and d/0.json … d/63.json for the page. Every one of the 64
+    is written, empty or not, so the page never asks for a file that is not
+    there and a file from an older build never lingers."""
+    dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))   # noqa: E731
+    (out / "descriptions.json").write_text(
+        dump({"generated": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+              "count": len(descriptions), "descriptions": descriptions}),
+        encoding="utf-8")
+    shards: list[dict[str, str]] = [{} for _ in range(DESC_SHARDS)]
+    for fp, text in descriptions.items():
+        shards[desc_shard(fp)][fp] = text
+    folder = out / "d"
+    folder.mkdir(exist_ok=True)
+    for i, part in enumerate(shards):
+        (folder / f"{i}.json").write_text(dump(part), encoding="utf-8")
 
 
 def _source_report(conn: sqlite3.Connection, events: list[dict]) -> dict:
@@ -2268,18 +2301,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # The full text of every event that has more to say than its one line. A
     # file of its own, fetched the first time somebody opens an event: in the
     # page it would have doubled what every visitor downloads to read a list.
-    (out / "descriptions.json").write_text(
-        json.dumps(
-            {
-                "generated": datetime.utcnow().isoformat(timespec="seconds") + "Z",
-                "count": len(descriptions),
-                "descriptions": descriptions,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-        ),
-        encoding="utf-8",
-    )
+    _write_descriptions(out, descriptions)
 
     # Per-source health, published so a dead scraper is visible from outside the
     # Action on the day it dies. Tiny file, deliberately at a stable path.

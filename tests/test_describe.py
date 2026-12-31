@@ -41,7 +41,9 @@ def test_emoji_markdown_and_greeting_go():
            "⚡Hôtel Mercure⚡\nCome and practise French with locals on the roof top.")
     out = D.clean(raw, "Language Exchange")
     assert "👋" not in out and "*" not in out and "Hi Guys" not in out and "How to join" not in out
-    assert out.splitlines()[-1] == "Come and practise French with locals on the roof top."
+    assert "Come and practise French with locals on the roof top." in out.splitlines()
+    # The sentence about signing up is kept, after what the evening is.
+    assert out.splitlines()[-1] == '"Registration required !"'
 
 
 def test_an_arrow_was_a_line_break():
@@ -426,3 +428,17 @@ def test_says_more_is_what_decides_whether_a_page_has_something_to_open():
     assert not D.says_more(line, line)
     assert not D.says_more(line + " ", line.rstrip("."))
     assert D.says_more(line + " La soirée commence par un cours pour débutants.", line)
+
+
+def test_booking_that_opens_a_text_goes_after_the_description():
+    raw = ("Inscriptions obligatoires à la maison des seniors du Port-République au 04 97 13 53 84. La maison "
+           "des seniors Port-République vous propose de venir vous faire maquiller pour votre soirée.")
+    assert D.clean(raw).splitlines() == [
+        "La maison des seniors Port-République vous propose de venir vous faire maquiller pour votre soirée.",
+        "Inscriptions obligatoires à la maison des seniors du Port-République au 04 97 13 53 84."]
+    film = ("Réalisé par Akira Kurosawa | 1960 | 2h31 | Japon | VOST.\nLibrement inspirée d’Hamlet, cette "
+            "pièce plonge un repas de noces dans une succession d’événements mystérieux.")
+    assert D.clean(film).splitlines()[0].startswith("Librement inspirée")
+    # A text that is only about booking is left as it is.
+    only = "Inscription obligatoire dans vos maisons des seniors."
+    assert D.clean(only) == only

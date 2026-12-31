@@ -23,6 +23,7 @@ from typing import Iterator, Optional
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
+from .. import describe
 from ..models import Event, classify, parse_date, parse_time, out_of_area
 
 log = logging.getLogger(__name__)
@@ -125,7 +126,8 @@ class Eventbrite(BrowserScraper):
         price = _txt(offers.get("price")) if isinstance(offers, dict) else None
         free = price in ("0", "0.0", "0.00")
 
-        desc = (_txt(obj.get("description")) or "")[:250]
+        whole = _txt(obj.get("description")) or ""
+        desc = whole[:250]
         tm = parse_time(_txt(obj.get("startDate")) or "")
 
         return Event(
@@ -138,6 +140,7 @@ class Eventbrite(BrowserScraper):
             category=classify(name, desc, venue),
             url=_txt(obj.get("url")),
             note=" · ".join(b for b in (tm, desc) if b)[:400] or None,
+            description=describe.cap(describe.from_html(whole), describe.MAX_STORED) or None,
             price=None if free else (f"{price} €" if price else None),
             free=free,
             source=self.name,

@@ -197,3 +197,54 @@ def test_the_report_counts_descriptions_without_touching_the_old_block():
     rep = quality.report(events, descriptions={"a": "Un texte plus long."})
     assert rep["descriptions"] == {"with": 1, "without": 1, "full": 1}
     assert set(rep["missing"]) == {"time", "venue", "link", "price"}
+
+
+# ------------------------------------------------- the page and its 64 files
+
+TEMPLATE = (__import__("pathlib").Path(__file__).resolve().parents[1] / "templates" / "index.html.jinja")
+
+
+def test_every_text_is_in_the_file_the_page_will_ask_for(tmp_path):
+    events = [Event(title=f"Concert numéro {i}", start=SOON, town="Nice", source="nice_fr", category="concert",
+                    time="20:00", url=f"https://example.org/{i}", venue="Opéra",
+                    note="Un concert de plus", description=LONG) for i in range(12)]
+    out, by = _build(tmp_path, events)
+    files = sorted((out / "d").glob("*.json"), key=lambda p: int(p.stem))
+    # All 64, empty or not: the page never asks for a file that is not there.
+    assert [int(p.stem) for p in files] == list(range(S.DESC_SHARDS))
+    for e in by.values():
+        assert e["more"] == 1
+        part = json.loads((out / "d" / f"{S.desc_shard(e['fingerprint'])}.json").read_text(encoding="utf-8"))
+        assert part[e["fingerprint"]].startswith("Le quatuor Voce joue les deux derniers quatuors")
+
+
+def test_the_page_computes_the_file_the_way_the_build_does():
+    src = TEMPLATE.read_text(encoding="utf-8")
+    # The same arithmetic on both sides: the sum of the id's character codes,
+    # modulo the number of files. Change one and this fails until the other follows.
+    assert f"n += fp.charCodeAt(i); return n % {S.DESC_SHARDS}; }}" in src
+    assert 'new URL("d/" + k + ".json", SITE)' in src
+    assert S.desc_shard("ab") == (ord("a") + ord("b")) % S.DESC_SHARDS
+
+
+def test_a_card_opens_its_page_on_a_computer_too():
+    src = TEMPLATE.read_text(encoding="utf-8")
+    start = src.index("// A click anywhere on a card opens the event page.")
+    handler = src[start:src.index("// ---------- a light tick", start)]
+    # No phone-only gate left in front of it, and the title is only let through
+    # to the source on a phone or with a modifier key.
+    assert "if(!PHONE.matches) return;" not in handler
+    assert "ev.metaKey || ev.ctrlKey" in handler and "openEvent(row.dataset.fp, true)" in handler
+    # The window has a close button, and the styles are not inside the phone block.
+    assert 'id="ev-x"' in src
+    phone_block = src.index("/* ---------- phone event cards + event page (step 2) ----------")
+    assert src.index(".ev-facts{border-top") < phone_block
+    # Nothing still sends a click on an event straight out to the source site.
+    assert "window.open(e.url" not in src and "window.open(eggPick.url" not in src
+
+
+def test_the_flag_is_only_set_when_there_is_more_to_read():
+    e, full = _run(note="Le quatuor Voce joue Schubert au musée")
+    assert full is None and "more" not in e
+    e, full = _run(_desc=LONG)
+    assert full and e["more"] == 1

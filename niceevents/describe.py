@@ -193,6 +193,10 @@ _CAMEL_OK = frozenset(_fold(w) for w in """
 """.split())
 
 _MD_LINK = re.compile(r"\[([^\]]{1,200})\]\((?:https?://|www\.)[^)\s]+\)")
+_CREDIT_FIELD = re.compile(
+    r"(?<=[a-zà-ÿ)])[ \t]+(?=(?:Chor[ée]graphie|Musique|Mise en sc[èe]ne|Direction(?: musicale| artistique)?|"
+    r"D[ée]cors?|Costumes|Lumi[èe]res|Livret|Sc[ée]nographie|Distribution|Interpr[ée]tation|Texte|"
+    r"Dur[ée]e|Tarifs?|Horaires?|R[ée]servations?)\s*:)")
 #: Blanks that are not spaces: zero-width joiners, the byte-order mark, and the
 #: braille and hangul fillers people paste in to force an empty line.
 _BLANKS = re.compile("[\u200b-\u200f\u2060\ufeff\u2800\u3164\u00ad]")
@@ -583,6 +587,10 @@ def clean(text: Optional[str], title: str = "", source: str = "", credit: bool =
     # a line: an arrow, or a field name in capitals ("LIEU :", "TARIF :").
     raw = re.sub(r"\s*(?:={2,}>|=>)\s*", "\n", raw)
     raw = re.sub(r"\s+(?=(?:LIEU|TARIFS?|PAF|HORAIRES?|INFOS?|DATES?|ADRESSE|PROGRAMME)\s*:)", "\n", raw)
+    # …or a credit, run on behind the name before it: "Chorégraphie : Pontus
+    # Lidberg Musique : Piotr Ilitch Tchaïkovski". Only after a letter, so a
+    # credit that already starts a sentence is left where it is.
+    raw = _CREDIT_FIELD.sub("\n", raw)
     if credit:
         raw = strip_credit(_cut_to_title(raw, title))
     lines = [ln for ln in (_line(x) for x in raw.splitlines()) if ln]
@@ -623,7 +631,33 @@ def clean(text: Optional[str], title: str = "", source: str = "", credit: bool =
             continue
         out.append(ln)
         seen.append(key)
-    return cap("\n".join(out), limit)
+    return cap("\n".join(_practical_last(out)), limit)
+
+
+def _practical_last(lines: list[str]) -> list[str]:
+    """What the event is first, then how to get in.
+
+    The city's seniors programme opens every text with "Inscriptions
+    obligatoires à la maison des seniors du Port-République au 04 97 13 53
+    84." and only then says what the afternoon is; the Cinémathèque opens on
+    "Réalisé par … | 1960 | 2h31 | VOST." and then tells the film. Nothing is
+    lost and nothing is reworded: opening sentences about booking, price or
+    credits move to a line of their own at the end. Only when a description
+    follows them: a text that is all booking stays as it is.
+    """
+    if not lines:
+        return lines
+    sents = sentences(lines[0])
+    n = 0
+    while n < len(sents) and _WEAK.match(sents[n]) and len(sents[n].split()) <= 30:
+        n += 1
+    if not n:
+        return lines
+    after = " ".join(sents[n:])
+    rest = ([after] if after else []) + lines[1:]
+    if not any(has_substance(x) for x in rest):
+        return lines
+    return rest + [" ".join(sents[:n])]
 
 
 # ------------------------------------------------------------------- summary
