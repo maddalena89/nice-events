@@ -31,13 +31,16 @@ from .base import BrowserScraper, register
 BASE = "https://www.eventbrite.fr"
 
 # Eventbrite's own category slugs; --only eventbrite -v shows what each returns.
+# They moved the category pages from /d/<place>/<cat>--events/ to /b/<place>/<cat>/
+# some time before 31 Dec 2026. The old paths 301 to the new ones, which this
+# scraper's browser fetch did not follow, so the whole source had been returning
+# nothing. "all-events" is the one that kept its old shape.
 FEEDS = [
-    "/d/france--nice/business--events/",
-    "/d/france--nice/science-and-tech--events/",
+    "/b/france--nice/business/",
+    "/b/france--nice/science-and-tech/",
     "/d/france--nice/all-events/",
-    "/d/france--nice/networking--events/",
-    "/d/france--nice/music--events/",
-    "/d/france--nice/arts--events/",
+    "/b/france--nice/music/",
+    "/b/france--nice/arts/",
 ]
 PAGES = 3
 
