@@ -264,3 +264,13 @@ def test_a_number_the_cleaner_took_out_does_not_come_back_through_the_fallback()
         assert "0686414833" not in printed and "06 12 34 56 78" not in printed
     assert "note" not in events[0]
     assert events[1]["note"].startswith("Come and join us")
+
+
+def test_a_webinar_whose_link_was_cut_is_still_hidden(tmp_path):
+    from niceevents import noise
+    # 250 characters, cut inside the link: the scraper's limit, as stored.
+    note = ("REGISTER HERE[ now](https://us02web.zoom.us/webinar/register/8917794475141/WN_" + "x" * 250)[:250]
+    with db.connect(tmp_path / "e.db") as conn:
+        d = _row(conn, title="Passive A.I Income: 7 Ways To Monetise A.I", note=note, category="social")
+    assert "webinar" not in d["note"]           # the broken link is off the line that is shown
+    assert noise.why(d) == "trading / sales webinar"

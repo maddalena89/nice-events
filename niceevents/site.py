@@ -1414,6 +1414,11 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     # into the classifier ("Caramba Spectacles" made a concert a stage show),
     # into the summary, and into the search. Off before any of that.
     credit = False
+    # The filters that decide whether a row is listed at all (noise.py) read
+    # the note as it was stored. Marking the cut takes the broken last word
+    # off, and when that word was a long link it took "…zoom.us/webinar/…"
+    # with it: a sales webinar the site had always hidden was listed again.
+    d["_stored"] = d.get("note") or ""
     if src == "openagenda":
         d["note"], credit = describe.split_credit(d.get("note"))
     d["note"] = _mark_cut(d.get("note"))
