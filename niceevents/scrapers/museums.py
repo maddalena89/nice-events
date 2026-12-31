@@ -45,9 +45,20 @@ VENUES = [
     # Most of these venues are ALSO in the nice.fr agenda (which returned 495
     # events), so losing them costs little. This scraper now only covers what
     # nice.fr can't: venues outside the commune of Nice.
+    # Checked again 31 Dec 2026. Both URLs below had started 404ing — the
+    # Fondation rebuilt its site, and /expositions/ now 301s to the PAST
+    # exhibitions. Their events page is the one address that still exists, so
+    # it is what we ask for; it is empty today ("aucun évènement n'a été
+    # trouvé") and carries the summer concert series when there is one.
+    #
+    # Be warned before spending time here: that page gives neither Event
+    # JSON-LD nor <time> tags, only <article> blocks with the date written as
+    # plain "11/08/2026 19:30" text, so NEITHER extractor below can read it.
+    # The three current exhibitions sit on their own pages with no run dates on
+    # them at all. Reading this venue again means writing a third extractor for
+    # their markup — worth it only when they have events worth having.
     Venue("maeght", "Fondation Maeght", "Saint-Paul-de-Vence",
-          ["https://www.fondation-maeght.com/en/exhibitions/",
-           "https://www.fondation-maeght.com/expositions-en-cours/"]),
+          ["https://www.fondation-maeght.com/events-2026/"]),
     Venue("mamac", "MAMAC", "Nice",
           ["https://www.mamac-nice.org/"]),          # homepage lists current shows
 ]

@@ -1457,7 +1457,14 @@ def _source_report(conn: sqlite3.Connection, events: list[dict]) -> dict:
         found = r["found"] if r else None
         ok = bool(r["ok"]) if r else None
         count = published.get(name, 0)
-        if r is not None and not ok:
+        # A source we took out of the registry on purpose. Its old runs sit in
+        # the table for ever, so without this it reads as "stale" and looks
+        # like something to go and fix — tango_argentin was retired in August
+        # 2026 for listing a cancelled milonga as still on, and has been asking
+        # to be repaired ever since.
+        if name not in REGISTRY:
+            status = "retired"
+        elif r is not None and not ok:
             status = "failed"
         elif count:
             status = "ok"
