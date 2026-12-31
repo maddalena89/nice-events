@@ -248,3 +248,19 @@ def test_the_flag_is_only_set_when_there_is_more_to_read():
     assert full is None and "more" not in e
     e, full = _run(_desc=LONG)
     assert full and e["more"] == 1
+
+
+def test_a_number_the_cleaner_took_out_does_not_come_back_through_the_fallback():
+    from niceevents import site
+    events = [
+        {"fingerprint": "a1", "title": "Soirée au bar", "source": "lazonme", "note": "Mika pote 0686414833"},
+        {"fingerprint": "b2", "title": "Coffee morning", "source": "meetup",
+         "note": "Come and join us for a relaxing morning coffee in the old town. "
+                 "Call or text me if there is a problem 06 12 34 56 78"},
+    ]
+    site._clean_notes(events)
+    for e in events:
+        printed = " ".join(str(v) for v in e.values())
+        assert "0686414833" not in printed and "06 12 34 56 78" not in printed
+    assert "note" not in events[0]
+    assert events[1]["note"].startswith("Come and join us")

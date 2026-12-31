@@ -65,7 +65,8 @@ def test_a_mobile_number_goes_but_the_sentence_stays():
     assert "06 86" not in out and out.startswith("Soirée jazz manouche")
 
 
-def test_a_booking_number_stays():
+def test_a_booking_number_stays(monkeypatch):
+    monkeypatch.setattr(D, "PRINT_CONTACTS", True)
     assert D.clean("Réservations au 06 12 34 56 78 ou sur place.") == "Réservations au 06 12 34 56 78 ou sur place."
 
 
@@ -446,7 +447,8 @@ def test_booking_that_opens_a_text_goes_after_the_description():
 
 # ------------------------------------------ links and contacts from a calendar
 
-def test_a_link_written_out_twice_is_written_once():
+def test_a_link_written_out_twice_is_written_once(monkeypatch):
+    monkeypatch.setattr(D, "PRINT_CONTACTS", True)
     # A Google Calendar export writes the words and then the address in brackets.
     out = D.clean("Voir la page Facebook (https://www.google.com/url?q=https://www.facebook.com/x&sa=D&usg=AOv)")
     assert out == "Voir la page Facebook"
@@ -454,7 +456,8 @@ def test_a_link_written_out_twice_is_written_once():
     assert out == "CONTACT : pierre@example.fr"
 
 
-def test_an_address_or_a_number_stays_only_where_the_text_says_what_it_is_for():
+def test_an_address_or_a_number_stays_only_where_the_text_says_what_it_is_for(monkeypatch):
+    monkeypatch.setattr(D, "PRINT_CONTACTS", True)
     assert D.clean("Réservations : pierre@example.fr") == "Réservations : pierre@example.fr"
     assert D.clean("Une soirée de tango dans une grande salle.\npierre.dupont@example.fr") \
         == "Une soirée de tango dans une grande salle."
@@ -482,3 +485,27 @@ def test_an_opus_number_does_not_end_the_sentence():
     out = D.summary("Concerto pour piano n°5 en mi bémol majeur, « L'Empereur », op. 73. "
                     "Holly Hyun Choe dirige l'orchestre.")
     assert "op. 73." in out
+
+
+# --------------------------------------- personal contacts are off by default
+
+def test_mobile_numbers_and_addresses_are_not_printed_unless_switched_on():
+    assert D.PRINT_CONTACTS is False
+    # The line that was there to give the contact goes whole.
+    assert D.clean("Contact Tél. ROSA +33(0)6 21 09 73 82 rosa@example.fr") == ""
+    assert D.clean("Tél. Karine : 06 12 34 56 78/ Jeff: 07 12 34 56 78") == ""
+    assert D.clean("Réservations : Renseignements et réservations au 06 12 34 56 78 (Sylvia)") == ""
+    # A sentence that says more keeps the rest.
+    out = D.clean("Participation : 10 € avec RESERVATION OBLIGATOIRE ! Tél. 06 12 34 56 78 ou a.b@example.fr")
+    assert out == "Participation : 10 € avec RESERVATION OBLIGATOIRE !"
+    out = D.clean("Si votre intérieur conserve un patrimoine remarquable, contactez l'équipe de "
+                  "l'Inventaire de la Ville de Nice : inventaire@example.fr")
+    assert out.endswith("de la Ville de Nice") and "@" not in out
+    assert D.clean("Inscription indispensable pour le cours : Céline 06 12 34 56 78") \
+        == "Inscription indispensable pour le cours"
+    # The line under the title follows the same rule.
+    assert "06" not in D.summary("Milonga du jeudi dans une belle salle.\nRenseignements au 06 12 34 56 78")
+
+
+def test_a_venue_s_landline_is_printed_either_way():
+    assert D.clean("Sur inscription obligatoire au 04 97 07 24 60.") == "Sur inscription obligatoire au 04 97 07 24 60."

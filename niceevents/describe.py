@@ -230,7 +230,8 @@ _POINTER = re.compile(
     r"(?:\b(?:sur|via|au|at|on|here|ici|par)\b\s*)?(?:le site\s*)?[:\-–(]?\s*$", re.I)
 
 #: A French mobile number: 06 or 07, with or without +33.
-_MOBILE = re.compile(r"(?<!\d)(?:(?:\+|00)33[\s.\-]?|0)[67](?:[\s.\-]?\d{2}){4}(?!\d)")
+_MOBILE = re.compile(
+    r"(?<!\d)(?:(?:\+|00)33[\s.\-]?(?:\(0\)|0)?[\s.\-]?|0)[67](?:[\s.\-]?\d{2}){4}(?!\d)")
 #: Words that say a number is there to be called.
 _CALLABLE = re.compile(
     r"r[ée]serv|inscri|info|contact|renseign|\bt[ée]l|whats?app|appel|\bcall|\bbook|"
@@ -378,6 +379,64 @@ def _strip_phone(line: str) -> str:
     return left if len(left.split()) >= 4 else ""
 
 
+#: Whether an organiser's own mobile number and e-mail address are printed on
+#: the event page. They are personal contact details, and the site printed
+#: none before the page showed the text in full, so this is off until the
+#: site's owner says otherwise. Off: the reader finds them on the organiser's
+#: own page, one button away. A venue's landline is printed either way.
+PRINT_CONTACTS = False
+
+_CONTACT = re.compile(rf"(?:{_MOBILE.pattern})|(?:{_EMAIL.pattern})")
+#: A contact with what leads up to it ("au", "par mail à", ":", "/").
+_CONTACT_RUN = re.compile(
+    r"(?:\s*(?:\b(?:au|aux|à|a|par|by|at|via|sur|to|on|ou|or|et|and)\b|[:/,;&(\-–+]))*\s*"
+    rf"(?:{_CONTACT.pattern})\s*\)?", re.I)
+#: A label that named the contact, left at the end with nothing after it.
+_CONTACT_LABEL = re.compile(
+    r"(?:[\s,;:/(\-–]*\b(?:t[ée]l(?:[ée]phone)?|mobile|portable|whats?app|sms|e-?mails?|mails?|"
+    r"courriel|contacts?|infos?|renseignements?|r[ée]servations?|inscriptions?)\b\.?)+[\s:.,;]*$", re.I)
+_SENTENCES = re.compile(r"(?<=[!?…€])\s+|(?<=€\.)\s+|(?<=\w{4}\.)\s+")
+
+
+def _no_contacts(line: str) -> str:
+    """Mobile numbers and e-mail addresses out of a line.
+
+    The sentence that was there to give one goes with it: "Contact : Rosa
+    06…" says nothing once the number is gone. A sentence that says more
+    keeps the rest: "Si votre intérieur conserve un patrimoine remarquable,
+    contactez l'équipe de l'Inventaire : …" still reads without the address.
+    """
+    if not _CONTACT.search(line):
+        return line
+    kept = []
+    for part in _SENTENCES.split(line):
+        if not _CONTACT.search(part):
+            kept.append(part)
+            continue
+        left = _CONTACT_LABEL.sub("", _CONTACT_RUN.sub(" ", part))
+        left = re.sub(r"\s{2,}", " ", left).strip(" ,;:/-–·(")
+        # "… pour le cours : Céline" — whose number it was.
+        left = re.sub(r"\s*:\s*[A-ZÀ-Ý][\w'’-]+$", "", left)
+        said = [w for w in re.findall(r"[^\W\d_]{3,}", _URL.sub(" ", left)) if not _CALLABLE.search(w)]
+        if len(said) >= 3:
+            kept.append(left)
+    return _CONTACT.sub("", " ".join(kept)).strip()
+
+
+def private_out(text: Optional[str]) -> str:
+    """The contact rule alone, for text that is used before it is cleaned.
+
+    The build put a raw note back when the cleaner had emptied it, and kept
+    the words cleaning removed for the search box. Both printed the mobile
+    number of "Mika pote 06…" that the rule above had just taken out."""
+    lines = []
+    for raw in (text or "").split("\n"):
+        t = _strip_phone(_strip_email(raw)) if PRINT_CONTACTS else _no_contacts(raw)
+        if t.strip():
+            lines.append(t.strip())
+    return "\n".join(lines)
+
+
 #: A joining word with nothing after it.
 _DANGLING = re.compile(r"[\s,;:]+(?:et|ou|and|or|&|sur|via|par)\s*\.?$", re.I)
 
@@ -447,8 +506,11 @@ def _line(raw: str, full: bool = True) -> str:
     t = s._LICENCE_SHORT.sub(" ", s._LICENCE.sub(" ", t))
     t = strip_licence_words(t)
     t = _drop_urls(t, keep_short=full)
-    t = _strip_email(t) if full else _EMAIL.sub("", t)
-    t = _strip_phone(t)
+    if PRINT_CONTACTS:
+        t = _strip_email(t) if full else _EMAIL.sub("", t)
+        t = _strip_phone(t)
+    else:
+        t = _no_contacts(t)
     t = _GLUED_Q.sub(r"\1 \2 \3", t)
     t = _GLUED.sub(r"\1 \2", t)
     t = _REPEAT_PUNCT.sub(r"\1", t)

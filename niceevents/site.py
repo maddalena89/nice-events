@@ -1562,7 +1562,9 @@ def _clean_notes(events: list[dict]) -> dict[str, str]:
         tail = []
         while parts and lead._OURS.match(parts[-1]):
             tail.insert(0, parts.pop())
-        body = " · ".join(parts)
+        # Contacts go first: the raw blurb is the fallback when cleaning leaves
+        # nothing, and what cleaning removes is kept for the search box.
+        body = describe.private_out(" · ".join(parts))
         row = " ".join(filter(None, (
             e.get("town"), e.get("venue"),
             DISPLAY_CATEGORIES.get(e.get("category"), e.get("category") or ""))))
