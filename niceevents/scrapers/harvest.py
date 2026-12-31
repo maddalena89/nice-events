@@ -32,7 +32,8 @@ from zoneinfo import ZoneInfo
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
-from ..models import Event, canon_town, classify, slugify
+from .. import describe
+from ..models import Event, canon_town, classify, names_a_town_elsewhere, out_of_area, slugify
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -281,6 +282,12 @@ def _events_from_ics(text: str) -> Iterator[dict]:
                 # ICS escapes commas/semicolons/newlines with backslashes.
                 cur[key] = (val.replace("\\,", ",").replace("\\;", ";")
                                .replace("\\n", " ").replace("\\N", " "))
+                if key == "DESCRIPTION":
+                    # The same text with its line breaks kept, for the event's
+                    # page. Everything that parses the description reads the
+                    # flattened copy above, as before.
+                    cur["DESCRIPTION_LINES"] = (val.replace("\\,", ",").replace("\\;", ";")
+                                                   .replace("\\n", "\n").replace("\\N", "\n"))
             elif key == "EXDATE":               # may repeat; accumulate raw dates
                 cur["EXDATE"] = (cur.get("EXDATE", "") + "," + val).strip(",")
 
@@ -466,7 +473,9 @@ def _in_scope(city: Optional[str], postcode: Optional[str], loc: str) -> bool:
         return False
     if postcode:
         return postcode.startswith("06")
-    return True
+    # No postcode. "Aix-en-Provence, France" has none, and a swing festival
+    # there was listed as being in Nice, the calendar's own town.
+    return not (out_of_area(city) or names_a_town_elsewhere(loc))
 
 
 # ------------------------------------------------------- recurrence (RRULE)
@@ -711,7 +720,7 @@ class VenueHarvest(HttpScraper):
 
     # -- mappers -----------------------------------------------------------
     def _emit(self, *, title, start, end, time, venue, city, postcode, url, desc,
-              fallback_venue, today, fallback_town=None, price=None) -> Optional[Event]:
+              fallback_venue, today, fallback_town=None, price=None, full=None) -> Optional[Event]:
         if not title or not start:
             return None
         if end and end < start:
@@ -735,6 +744,7 @@ class VenueHarvest(HttpScraper):
             town=town, venue=venue,
             category=classify(title, desc or "", venue or ""),
             url=url or None, note=(desc or None), price=price or None,
+            description=describe.cap(describe.from_html(full), describe.MAX_STORED) or None,
             source=self.name,
         )
 
@@ -749,6 +759,7 @@ class VenueHarvest(HttpScraper):
             time=_jsonld_time(o.get("startDate")),
             venue=venue, city=city, postcode=pc,
             url=_clean(o.get("url")), desc=_clean(o.get("description"))[:400],
+            full=o.get("description") if isinstance(o.get("description"), str) else None,
             fallback_venue=venue_name, today=today, fallback_town=default_town,
         )
 
@@ -782,6 +793,7 @@ class VenueHarvest(HttpScraper):
             price=_price_from_text(desc),
             venue=venue, city=city, postcode=postcode,
             url=_clean(o.get("URL")), desc=desc[:400],
+            full=o.get("DESCRIPTION_LINES") or desc,
             fallback_venue=venue_name, today=today, fallback_town=default_town,
         )
 

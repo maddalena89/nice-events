@@ -30,7 +30,8 @@ from datetime import date, datetime
 from typing import Iterator, Optional
 from zoneinfo import ZoneInfo
 
-from ..models import Event, canon_town, classify
+from .. import describe
+from ..models import Event, canon_town, classify, stage_concert_scores, stage_or_concert
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -110,7 +111,8 @@ def _showtimes(raw) -> Optional[dict]:
     return {d: sorted(ts) for d, ts in sorted(out.items())} if len(out) > 1 else None
 
 
-def _category(title: str, kw: str, venue: Optional[str], desc: str) -> str:
+def _category(title: str, kw: str, venue: Optional[str], desc: str, full: str = "",
+              ticketed: bool = False) -> str:
     """What an event is: from its title, then its keywords, then where it is held,
     and the description only as a last resort. Poured in together, a comedy whose
     blurb says "danse" was a dance night.
@@ -120,17 +122,67 @@ def _category(title: str, kw: str, venue: Optional[str], desc: str) -> str:
     part of the title. And a theatre hosts concerts too: when the place says
     stage and the blurb says concert, it is a concert. Jeanjass, ZZ Top and Julian
     Marley had all been filed as plays (30 Dec 2026).
+
+    `full` is the long description and `ticketed` says the listing comes from a
+    box office (Fnac Spectacles, See Tickets). Those are shows by definition,
+    titled with a performer's name and nothing else, so the only question left
+    is which kind, and the long text answers it (models.stage_or_concert). It
+    is asked before the place, because the place is an arena either way, and
+    its answer also settles a title that only says "tournée".
     """
     def first(*parts):
         return next((c for c in (classify(x) for x in parts if x) if c != "autre"), "autre")
 
+    # A title that says what the event is, is believed: a box office does sell
+    # a children's carnival and a talk. A word in the blurb is not: nothing a
+    # box office sells is a meetup or a market because its text says "il y a
+    # des rencontres qui changent une vie" or "fête ses 70 ans".
+    def shown(c: str) -> str:
+        return "autre" if ticketed and c in ("social", "marche", "business", "atelier") else c
+
     cat = first(title.split(" @ ")[0], kw)
     if cat != "autre":
         return cat
-    place, blurb = first(venue), first(desc)
+    # The feed that drops its line breaks welds its words too ("KazaMise en
+    # scène : KazaDurée"), and a welded word is not counted.
+    text = describe._unweld(f"{title}\n{desc}\n{full}") if (full or desc) else ""
+    kind = stage_or_concert(text)
+    place, blurb = first(venue), first(desc or full[:400])
+    # The long text settles a show's kind. It does not get to overrule a place
+    # or a blurb that says the event is something else: the text of a museum's
+    # exhibition talks of "mise en scène" and "humour" as well.
+    if kind and (ticketed or {place, blurb} <= {"autre", "scene", "concert"}):
+        return kind
     if place == "scene" and blurb == "concert":
-        return "concert"
-    return place if place != "autre" else blurb
+        # …unless the whole text leans to the stage: a comedian who jokes
+        # about playing reggae is still a comedian.
+        stage, concert = stage_concert_scores(text)
+        return "concert" if concert > stage else "scene"
+    return shown(place if place != "autre" else blurb)
+
+
+#: Agendas on OpenAgenda that are a box office's feed. Their listings are
+#: ticketed shows, their keywords are "<producer>, <licence number>", and their
+#: short description is the long one with its line breaks taken out.
+_BOX_OFFICES = ("fnac spectacles", "seeticket", "see tickets", "ticketmaster", "digitick",
+                "francebillet", "france billet", "billetreduc")
+
+#: A price is only a price when it names an amount or says it is free. The
+#: same field also holds "Public réservé", "Limité à 10 personnes" and "Don du
+#: sang ouvert de 18 à 70 ans".
+_PRICED = re.compile(r"\d\s*(?:€|euros?\b|eur\b)|€\s*\d|\bgratuit|\bentr[ée]e\s+libre|\bacc[èe]s\s+libre", re.I)
+
+
+def _price(conditions: str) -> tuple[Optional[str], bool]:
+    """(price as the source wrote it, is it free) from the conditions field.
+    price.py gives it the site's one format when the page is built."""
+    c = (conditions or "").strip()
+    if not c or not _PRICED.search(c):
+        return None, False
+    from .. import price as pricing
+    if pricing.is_free(c):
+        return None, True
+    return (c[:160], False) if pricing.tidy(c) else (None, False)
 
 
 def _text(v) -> str:
@@ -163,7 +215,8 @@ class OpenAgenda(HttpScraper):
 
     #: Only take the fields we use — smaller responses, faster paging.
     SELECT = ",".join([
-        "title_fr", "description_fr", "keywords_fr", "canonicalurl",
+        "title_fr", "description_fr", "longdescription_fr", "conditions_fr",
+        "keywords_fr", "canonicalurl", "originagenda_title",
         "firstdate_begin", "lastdate_end", "timings",
         "location_name", "location_address", "location_city",
         "location_postalcode", "location_department",
@@ -238,7 +291,22 @@ class OpenAgenda(HttpScraper):
         venue = _text(rec.get("location_name")) or None
         kw = _text(rec.get("keywords_fr"))
         desc = _text(rec.get("description_fr"))
-        cat = _category(title, kw, venue, desc)
+        # The long description, which was never read: every event has one, and
+        # it is the only place a box office's listing says what the show is.
+        full = describe.from_html(rec.get("longdescription_fr"))
+        origin = _text(rec.get("originagenda_title")).lower()
+        # A producer and a licence number are not keywords, and the "short
+        # description" that follows them is the tail of the same credit: "et
+        # Horatio. Murmuration Level 2…". Neither is kept; the long text is.
+        credit = describe.is_credit_label(kw)
+        ticketed = credit or any(b in origin for b in _BOX_OFFICES)
+        if credit:
+            kw = ""
+            desc = "" if full else describe.strip_credit(desc)
+        if not re.search(r"[A-Za-zÀ-ÿ]{3}", desc):
+            desc = ""                                    # "." is a description there
+        cat = _category(title, kw, venue, desc, full, ticketed)
+        price, free = _price(_text(rec.get("conditions_fr")))
 
         note_bits = [b for b in (_iso_time(rec.get("firstdate_begin")), kw, desc) if b]
 
@@ -252,6 +320,9 @@ class OpenAgenda(HttpScraper):
             category=cat,
             url=_text(rec.get("canonicalurl")) or None,
             note=" · ".join(note_bits)[:400] or None,
+            price=price,
+            free=free,
+            description=full or None,
             source=self.name,
             showtimes=_showtimes(rec.get("timings")),
         )

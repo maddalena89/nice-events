@@ -28,6 +28,7 @@ from typing import Iterator, Optional
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
 from ..models import Event, category_from_type, classify, parse_date
+from .. import pages
 from .base import HttpScraper, register
 
 log = logging.getLogger(__name__)
@@ -128,6 +129,13 @@ class ExploreNCA(HttpScraper):
                 ev.venue = extra.get("venue") or ev.venue
                 ev.time = extra.get("time") or ev.time
                 ev.note = extra.get("note") or ev.note
+                # The same text with its line breaks, for the event's own page
+                # on the site; and what the page says it costs.
+                ev.description = extra.get("description") or ev.description
+                if extra.get("free"):
+                    ev.free = True
+                elif extra.get("price"):
+                    ev.price = extra["price"]
         log.info("%s: enriched %d of %d events", self.name, len(near), len(events))
         yield from events
 
@@ -213,14 +221,30 @@ class ExploreNCA(HttpScraper):
         desc = re.sub(r"\s+", " ", (ld.get("description") or "")).strip()
         if len(desc) >= 15:
             out["note"] = desc
+        # One reader for what a page says (pages.py), shared with details.py.
+        facts = pages.facts(html, url or BASE)
+        if len(facts["desc"]) >= 15:
+            out["description"] = facts["desc"]
+        if facts["free"]:
+            out["free"] = True
+        elif facts["price"]:
+            out["price"] = facts["price"]
 
-        addr = ld.get("address") if isinstance(ld.get("address"), dict) else {}
+        # The address sits under `location`, not at the top of the object. It
+        # was read from the top, found nothing, and so nothing was subtracted
+        # from the visible line below: "Auditorium Joseph Raybaud Place de la
+        # République" reached the site as the venue's name, ten times over.
+        loc = ld.get("location") if isinstance(ld.get("location"), dict) else {}
+        addr = loc.get("address") if isinstance(loc.get("address"), dict) else (
+            ld.get("address") if isinstance(ld.get("address"), dict) else {})
         street = (addr.get("streetAddress") or "").strip()
-        # The visible address line is "<venue name> <street> <postcode> <town>",
-        # and only the venue name is missing from the JSON-LD. Subtract the parts
-        # we already know and whatever leads is the name.
-        venue = ""
-        m = _ADDR_RE.search(html)
+        # The place has a name of its own in the structured data, most of the
+        # time. When it has, that is the venue and nothing needs working out.
+        venue = (facts["place"] or "").strip()
+        # Otherwise: the visible address line is "<venue name> <street>
+        # <postcode> <town>". Subtract the parts we know and whatever leads is
+        # the name.
+        m = None if venue else _ADDR_RE.search(html)
         if m:
             txt = unescape(re.sub(r"<[^>]+>", " ", m.group(1)))
             txt = re.sub(r"\s+", " ", txt).strip()
@@ -240,6 +264,8 @@ class ExploreNCA(HttpScraper):
                 venue = venue[:cut].strip(" ,-")
         if venue or street:
             out["venue"] = (venue or street)[:120]
+        if venue and street and street != venue:
+            out["street"] = street[:120]
 
         # One spec per date. Pick the one covering this event's start, so a
         # summer-long run gets the hours for the night being listed.

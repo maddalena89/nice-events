@@ -16,6 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Iterator, Optional
 from zoneinfo import ZoneInfo
 
+from .. import describe
 from ..models import Event, canon_town, classify, slugify
 from ..models import _TOWN_CANON  # noqa: private, but it's the town lookup table
 from .base import HttpScraper
@@ -195,5 +196,6 @@ class GCalICS(HttpScraper):
             category=cat,
             url=url or None,
             note=desc[:300] or None,
+            description=describe.cap(describe.from_html(desc), describe.MAX_STORED) or None,
             source=self.name,
         )

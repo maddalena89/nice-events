@@ -49,6 +49,7 @@ from typing import Iterator, Optional
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
+from .. import describe
 from ..models import Event, classify, parse_date, parse_time
 from .base import BrowserScraper, register
 
@@ -339,6 +340,10 @@ class Meetup(BrowserScraper):
 
         url = obj.get("eventUrl") or obj.get("url")
         desc = re.sub(r"\s+", " ", str(obj.get("description") or ""))[:250]
+        # The whole text as well, with its line breaks: the note above is the
+        # first 250 characters of it, which is where every Meetup description
+        # used to stop, mid-word ("…Open the link and choose a se").
+        full = describe.cap(describe.from_html(obj.get("description")), describe.MAX_STORED)
 
         # The time is NOT repeated here. It belongs to the structured `time`
         # field, which the page renders on its own ahead of the note.
@@ -357,6 +362,7 @@ class Meetup(BrowserScraper):
             category=classify(title, gname, desc),
             url=url,
             note=" · ".join(bits)[:400] or None,
+            description=full or None,
             # An absent feeSettings is missing information, not proof the event
             # is free. Trusting it tagged 82 of 95 Meetup events free, including
             # a bar crawl selling four bars, four shots and VIP entry. A missing

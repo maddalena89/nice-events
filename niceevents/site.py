@@ -28,7 +28,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from . import db
 from .cancellations import mark_cancelled
-from . import lead
+from . import describe, lead
 from .suppress import drop_suppressed
 from .noise import drop_noise
 from . import details, geocode
@@ -37,12 +37,13 @@ from . import price as pricing
 from . import quality, venues
 from .audience import AUDIENCES, audiences
 from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_type, classify,
-                     out_of_area,
+                     stage_or_concert,
+                     out_of_area, names_a_town_elsewhere,
                      ld_datetime, paris_offset,
                      extra_categories, slugify,
                      weekly_weekdays)
 from .overrides import apply_override
-from .scrapers.harvest import _price_from_text
+from .scrapers.harvest import _price_from_text, _town_from_text
 
 TPL_DIR = Path(__file__).resolve().parent.parent / "templates"
 
@@ -676,7 +677,11 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
         groups.setdefault(find(i), []).append(e)
 
     def richness(e: dict) -> tuple:
-        filled = sum(1 for f in ("venue", "note", "url", "time", "image") if e.get(f))
+        # Something to read counts once, whichever field it sits in: a row
+        # whose note was only a producer's licence number has none left, but
+        # may well carry the full description.
+        filled = sum(1 for f in ("venue", "url", "time", "image") if e.get(f))
+        filled += 1 if (e.get("note") or e.get("_desc")) else 0
         return (filled, len(e.get("title") or ""))
 
     out: list[dict] = []
@@ -687,10 +692,7 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
         members.sort(key=richness, reverse=True)
         base = dict(members[0])
         for m in members[1:]:
-            for f in ("venue", "note", "url", "time", "image"):
-                if not base.get(f) and m.get(f):
-                    base[f] = m[f]
-            base["free"] = bool(base.get("free") or m.get("free"))
+            _fill_gaps(base, m, ("venue", "note", "url", "time", "image"))
         # Doors and curtain reported by two sources: keep the earlier, so nobody
         # who trusts the row arrives after it has started.
         times = sorted({m["time"] for m in members if m.get("time")})
@@ -707,6 +709,35 @@ def _collapse_same_venue(events: list[dict]) -> list[dict]:
         out.append(base)
     out.sort(key=lambda e: (e["start"], e.get("title", "")))
     return out
+
+
+#: A box office's agenda on OpenAgenda, read off the listing's own address.
+_BOX_OFFICE_URL = re.compile(
+    r"openagenda\.com/[\w-]*(?:fnac|seeticket|ticketmaster|digitick|francebillet|billetreduc)[\w-]*/", re.I)
+
+
+def _fill_gaps(base: dict, m: dict, fields: tuple) -> None:
+    """Fill what `base` lacks from `m`, another listing of the same event.
+
+    The fields named, as before, and three things every merge wants. The long
+    description, which only one source of several may have: without it the row
+    that won the merge decided whether the event had anything to read. The
+    price, which was never carried over at all, so a show two sources listed
+    kept its price only if the richer row happened to be the one that knew it.
+    And free, which either listing may say.
+    """
+    for f in fields:
+        if not base.get(f) and m.get(f):
+            base[f] = m[f]
+            if f == "note" and m.get("_credit"):
+                base["_credit"] = True          # the note's own flag travels with it
+    if not base.get("_desc") and m.get("_desc"):
+        base["_desc"] = m["_desc"]
+    if not base.get("price") and m.get("price") and not base.get("free") and not m.get("free"):
+        base["price"] = m["price"]
+    base["free"] = bool(base.get("free") or m.get("free"))
+    if base["free"]:
+        base.pop("price", None)                 # one or the other, never both
 
 
 def _showtimes(members: list[dict]) -> dict:
@@ -728,10 +759,7 @@ def _merge_cluster(members: list[dict], start: date, end: date) -> dict:
     missing fields filled from the rest, date range widened to the union."""
     base = dict(members[0])                              # earliest start (already sorted)
     for m in members[1:]:
-        for f in ("venue", "note", "url", "time", "category", "image"):
-            if not base.get(f) and m.get(f):
-                base[f] = m[f]
-        base["free"] = bool(base.get("free") or m.get("free"))
+        _fill_gaps(base, m, ("venue", "note", "url", "time", "category", "image"))
         base["outdoor"] = bool(base.get("outdoor") or m.get("outdoor"))
     shows = _showtimes(members)
     if shows:
@@ -1196,15 +1224,21 @@ def _shorten(t: str, limit: int = 150) -> str:
         return t
 
     window = t[: limit + 1]
-    sentence = max(window.rfind(p) for p in (". ", "! ", "? ", "; "))
+    sentence = _last_sentence_end(window)
     clause = max(window.rfind(c) for c in (", ", "; ", " : ", " — ", " – "))
+    # A clause is a place to stop when it is a clause of the sentence it is
+    # in: judged from where that sentence starts, and long enough to say
+    # something. "…il y a 5000 ans. Aujourd'hui" stopped one word into the
+    # second sentence, which is worse than stopping at the end of the first.
+    opening = t[sentence + 2: clause] if 0 <= sentence < clause else t[:clause]
+    clause_ok = clause > 0 and not _hangs(opening) and (sentence < 0 or len(opening.split()) >= 4)
 
     # 1. a real sentence end, as late in the window as one exists
     if sentence >= 60:
         return _balanced(t[: sentence + 1].strip())
 
     # 2. a clause end — stop cleanly, say nothing was lost
-    if clause >= 70:
+    if clause >= 70 and clause_ok:
         return _balanced(t[:clause].rstrip(" ,;:·-–—"))
 
     # 3. a shorter complete thought still beats a long cut one. "Un besoin de
@@ -1214,7 +1248,7 @@ def _shorten(t: str, limit: int = 150) -> str:
     #    point, so take the early boundary rather than the ellipsis.
     if sentence >= 40:
         return _balanced(t[: sentence + 1].strip())
-    if clause >= 50:
+    if clause >= 50 and clause_ok:
         return _balanced(t[:clause].rstrip(" ,;:·-–—"))
 
     # 4. a word boundary, admitted with an ellipsis
@@ -1228,6 +1262,43 @@ def _shorten(t: str, limit: int = 150) -> str:
     # first letter, which reads like a typo rather than a shortened sentence.
     out = re.sub(r"\s+\S{1,2}$", "", out) if re.search(r"\s\S{1,2}$", out) else out
     return _balanced(out, ellipsis=True)
+
+
+#: A full stop that does not end a sentence: an initial ("Alain M. Pacherie",
+#: "J. S. Bach") or a title in front of a name.
+_NOT_AN_END = re.compile(r"(?:\b[A-ZÀ-Ý]|\b(?:M|Mme|Mlle|Mr|Mrs|Dr|St|Ste|av|bd|cf|vs|No|vol|t[ée]l|env|ex))$")
+
+
+def _last_sentence_end(window: str) -> int:
+    """Where the last sentence inside the window stops, or -1. The stop after
+    an initial is not one: "…le Cirque Phénix et Alain M." was a description
+    that ended half way through a surname."""
+    for m in reversed(list(re.finditer(r"[.!?;] ", window))):
+        if m.group(0)[0] == "." and _NOT_AN_END.search(window[:m.start()]):
+            continue
+        return m.start()
+    return -1
+
+
+#: Words that open a clause which cannot stand alone.
+_SUBORDINATE = re.compile(
+    r"^\W*(?:apr[èe]s|avant|quand|lorsqu|alors qu|depuis|si\s|suite [àa]|fort[e]? d|"
+    r"[àa] l['’]occasion|dans le cadre|parce qu|bien qu|pendant qu|tandis qu|"
+    r"after|before|when|while|since|if\s|following|although|because|as\s)", re.I)
+
+
+def _hangs(fragment: str) -> bool:
+    """True when stopping at this comma would leave half a sentence.
+
+    Rule 2 above ends a description on a clause and adds no ellipsis, which is
+    right for "Un besoin de tout changer, de se reconstruire". It is wrong
+    when the clause is the subordinate one: "Après le succès de son premier
+    spectacle nommé aux Molières" stops before saying what happens after. So
+    a fragment that opens on such a word and holds no earlier break of its own
+    is not a stopping place; the cut falls through to the ellipsis, which at
+    least admits there was more.
+    """
+    return bool(_SUBORDINATE.match(fragment)) and not re.search(r"[,;:]\s", fragment)
 
 
 def _balanced(t: str, ellipsis: bool = False) -> str:
@@ -1277,6 +1348,38 @@ def _assign_slugs(events: list[dict]) -> None:
         e["slug"] = base if n == 1 else f"{base}-{n}"
 
 
+#: What people write in a town field that is not a town.
+_NOT_A_TOWN = frozenset((
+    "provence-alpes-cote-d-azur", "paca", "region-sud", "alpes-maritimes", "cote-d-azur",
+    "french-riviera", "riviera", "france"))
+
+
+#: Where the scrapers cut the text they store: 250, 300 or 400 characters.
+_CUT_AT = (250, 300, 400)
+
+
+def _mark_cut(note: Optional[str]) -> Optional[str]:
+    """Say so when a stored note was cut off by its scraper's length limit.
+
+    A note exactly as long as one of the limits, not ending on a sentence, was
+    cut in the middle of a word: "…Open the link and choose a se". The page
+    printed that as if it were the organiser's last word. The broken word
+    goes and an ellipsis says there was more, which the rest of the build
+    then treats like any other cut. The sources that now store their whole
+    text beside the note never show this line at all.
+    """
+    t = (note or "").rstrip()
+    if not t:
+        return note
+    if t[-1] in ".!?…»\")" and not (t[-1] == "." and _NOT_AN_END.search(t[:-1])):
+        return note                     # ends on a sentence ("… et Alain M." does not)
+    last = t.split(" · ")[-1]
+    if not any(len(x) in (c, c - 1) for x in (t, last) for c in _CUT_AT):
+        return note
+    t = re.sub(r"\s+\S*$", "", t).rstrip(" ,;:·-–—(")
+    return t + "…" if t else note
+
+
 def _row_to_dict(r: sqlite3.Row) -> dict:
     d = dict(r)
     # Re-canonicalise the town on the way out, not only on the way in. A town
@@ -1288,11 +1391,37 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     # source never will. canon_town is idempotent.
     if d.get("town"):
         d["town"] = canon_town(d["town"])
+        # An organiser who typed the region where the town goes. The browse
+        # list had "Provence-Alpes-Côte d'Azur" in it between two villages.
+        # The venue or the title nearly always names the real one.
+        if slugify(d["town"]) in _NOT_A_TOWN:
+            named = _town_from_text(f"{d.get('venue') or ''} {d.get('title') or ''}")
+            if named:
+                d["town"] = named
     d["free"] = bool(d.get("free"))
     d["outdoor"] = bool(d.get("outdoor"))
     d["online"] = bool(d.get("online"))
     for k in ("sources", "first_seen", "last_seen", "approved", "submitted_by"):
         d.pop(k, None)
+    # The source's long text, where it gave one. Kept as it arrived under a
+    # private key until the duplicates are settled; _clean_notes() turns it
+    # into the event page's text, and no key with a leading underscore is
+    # ever published.
+    desc = (d.pop("description", None) or "").strip()
+    src = (d.get("source") or "").split(":")[0]
+    # A ticketing feed's keywords are the producer and its licence number.
+    # They were filed in front of the description, so they went, in turn,
+    # into the classifier ("Caramba Spectacles" made a concert a stage show),
+    # into the summary, and into the search. Off before any of that.
+    credit = False
+    # The filters that decide whether a row is listed at all (noise.py) read
+    # the note as it was stored. Marking the cut takes the broken last word
+    # off, and when that word was a long link it took "…zoom.us/webinar/…"
+    # with it: a sales webinar the site had always hidden was listed again.
+    d["_stored"] = d.get("note") or ""
+    if src == "openagenda":
+        d["note"], credit = describe.split_credit(d.get("note"))
+    d["note"] = _mark_cut(d.get("note"))
 
     # A bare 00:00 is almost always "time unknown" defaulted to midnight, not a
     # real midnight start. Drop it so the page never claims a false time.
@@ -1327,6 +1456,14 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         raw_note = _tidy_text(d.get("note") or "")
         from_label = category_from_type(d.get("note")) if _is_label_only(raw_note) else None
         guess = from_label or classify(d.get("title"), d.get("venue"))
+        # A box office's listing is a show. Its scraper refuses to call one a
+        # meetup or a market on the strength of a word in its blurb ("fête ses
+        # 70 ans"), and left it here in the catch-all; reading the same blurb
+        # again below must not undo that. The title is believed, as there.
+        ticketed = src == "openagenda" and (credit or bool(_BOX_OFFICE_URL.search(d.get("url") or "")))
+
+        def shown(c: str) -> str:
+            return "autre" if ticketed and c in ("social", "marche", "business", "atelier") else c
         # Still nothing: read the description. A title alone is often just a
         # performer's name — "Luc Langevin", "Prom'Classic", "Lou Queernaval"
         # say nothing, while their descriptions say "spectacle", "compétition
@@ -1334,9 +1471,13 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
         # better signal when it has one, and a long description can mention a
         # word that belongs to some other evening.
         if guess == "autre" and not _is_label_only(raw_note):
-            from_note = classify(_note_full(d.get("note")), None)
+            from_note = shown(classify(_note_full(d.get("note")), None))
             if from_note != "autre":
                 guess = from_note
+        # A box-office listing titled with a performer's name and nothing
+        # else: the long text says which of the two it is, or says neither.
+        if guess == "autre" and src == "openagenda" and (credit or desc):
+            guess = stage_or_concert(f"{d.get('title') or ''}\n{d.get('note') or ''}\n{desc}") or guess
         if guess and guess != "autre":
             d["category"] = guess
     # Hand-pinned category corrections win over everything above.
@@ -1356,7 +1497,7 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     # One format for the price (price.py), read from the description when the
     # source put it there rather than in a field of its own. A price that only
     # says "gratuit" becomes the Free pill, never a "0 €".
-    raw_price = d.get("price") or _price_from_text(d.get("note") or "")
+    raw_price = d.get("price") or _price_from_text(d.get("note") or "") or _price_from_text(desc)
     if raw_price and pricing.is_free(raw_price):
         d["free"] = True
         d["price"] = None
@@ -1366,19 +1507,29 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     # Who it is for, apart from what it is (audience.py). Read from the FULL
     # description, before it is cut to a line: "débutants bienvenus" and "dès
     # 6 ans" are usually the last thing an organiser writes.
-    aud = audiences(d.get("title"), full, d.get("source"))
+    aud = audiences(d.get("title"), f"{full}\n{desc}" if desc else full, d.get("source"))
     if aud:
         d["aud"] = aud
     # Kept whole and uncleaned here. Cleaning happens at the end of build(),
     # once the duplicates are resolved and the site's own "Also on 5 Jan" tail
     # is on: see _clean_notes().
     d["note"] = full
+    if desc:
+        d["_desc"] = desc
+    if credit:
+        d["_credit"] = True
 
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
 
 
-def _clean_notes(events: list[dict]) -> None:
-    """Make each description fit to be read, as the last thing before publishing.
+def _clean_notes(events: list[dict]) -> dict[str, str]:
+    """Give every event its two descriptions, as the last thing before publishing.
+
+    The line under the title (`note`, at most 150 characters) and the text of
+    the event's own page, which is returned as {fingerprint: text} and
+    published beside the feed as descriptions.json. Both come out of
+    describe.py, for every source, at every build: nothing here is per source
+    and nothing has to be asked for again.
 
     Last, and not when the row was read, for two reasons the first attempt got
     wrong. Cleaning early changed which of two duplicate rows looked richer —
@@ -1393,33 +1544,104 @@ def _clean_notes(events: list[dict]) -> None:
     The source's text is cleaned and then shortened, in that order: shortening
     first spent the 150 characters on the keyword dump and left nothing but the
     dump behind, which emptied the description of 81 listings outright.
+
+    Where the line comes from. A source's own short blurb when it has one that
+    says something, because somebody wrote it to be the short version. The
+    long text otherwise: when there is no blurb, when the blurb is only the
+    long text cut off (most feeds), when it is about booking and nothing else,
+    or when it is a ticketing feed's blurb, which is the long text with its
+    line breaks taken out.
     """
+    full_text: dict[str, str] = {}
     for e in events:
         raw = (e.get("note") or "").strip()
-        if not raw:
+        long_raw = (e.pop("_desc", None) or "").strip()
+        credit = bool(e.pop("_credit", False))
+        if not raw and not long_raw:
             continue
+        title = e.get("title") or ""
+        src = (e.get("source") or "").split(":")[0]
         # Our own tail is split off before the length limit, never after: it is
         # the only place the row says the event repeats.
-        parts = [p.strip(" ·-–—") for p in raw.split(" · ")]
+        parts = [p.strip(" ·-–—") for p in raw.split(" · ")] if raw else []
         tail = []
         while parts and lead._OURS.match(parts[-1]):
             tail.insert(0, parts.pop())
-        body = " · ".join(parts)
+        # Contacts go first: the raw blurb is the fallback when cleaning leaves
+        # nothing, and what cleaning removes is kept for the search box.
+        body = describe.private_out(" · ".join(parts))
         row = " ".join(filter(None, (
             e.get("town"), e.get("venue"),
             DISPLAY_CATEGORIES.get(e.get("category"), e.get("category") or ""))))
-        clean = _shorten(lead.tidy(body, e.get("title") or "", row))
+        # The blurb twice: whole, for the event's page, and as one tidied line
+        # for the list.
+        blurb = describe.clean(body, title, src, credit=credit) if body else ""
+        several = "\n" in blurb
+        line = lead.tidy(describe.flat(blurb) if several else (blurb or body), title, row)
+        if not several:                 # one line: the tidied one is the blurb
+            blurb = describe.finish(line)
+        long = describe.clean(long_raw, title, src) if long_raw else ""
+        from_long = bool(long) and (
+            not line or credit or describe.same_opening(line, long)
+            or not describe.has_substance(line))
+        # A blurb of several lines is summarised as lines, so a heading on a
+        # line of its own can be told from a sentence.
+        short = blurb if several else line
+        clean = describe.summary(long if from_long else short)
+        if not clean:
+            clean = describe.summary(short if from_long else long) or _shorten(line)
         # What cleaning removed still answers in the search box. Without this,
         # dropping "Visite guidée ·" from in front of a sentence took 43
         # walking tours out of the results for "visite guidée".
         lost = lead.lost_words(body, clean)
         if lost:
             e["q"] = lost
-        note = " · ".join(filter(None, [clean] + tail))
+        # No stop in front of our own "· Also on 10 Apr": the dot and the
+        # separator together read as a slip.
+        head = clean[:-1] if tail and clean.endswith(".") and not clean.endswith("..") else clean
+        note = " · ".join(filter(None, [head] + tail))
         if note:
             e["note"] = note
         else:
             e.pop("note", None)
+        # The event page's text, kept only when it says more than the line does.
+        whole = describe.join(blurb if line else "", long)
+        if whole and e.get("fingerprint") and describe.says_more(whole, clean):
+            full_text[e["fingerprint"]] = whole
+            e["more"] = 1               # the page asks for the text only when there is one
+    return full_text
+
+
+#: The long texts are published in this many small files, so opening one event
+#: costs a few kilobytes and not the whole set (over a megabyte once every
+#: source sends its text). The page computes the same number from the event's
+#: id: change it here and in the template's shardOf() together.
+DESC_SHARDS = 64
+
+
+def desc_shard(fingerprint: str) -> int:
+    """Which file an event's long text is in. Plain arithmetic on purpose: the
+    page has to arrive at the same answer in a line of JavaScript."""
+    return sum(ord(c) for c in str(fingerprint)) % DESC_SHARDS
+
+
+def _write_descriptions(out: Path, descriptions: dict[str, str]) -> None:
+    """descriptions.json, whole, for anything that wants them all at once (the
+    app, a check), and d/0.json … d/63.json for the page. Every one of the 64
+    is written, empty or not, so the page never asks for a file that is not
+    there and a file from an older build never lingers."""
+    dump = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":"))   # noqa: E731
+    (out / "descriptions.json").write_text(
+        dump({"generated": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+              "count": len(descriptions), "descriptions": descriptions}),
+        encoding="utf-8")
+    shards: list[dict[str, str]] = [{} for _ in range(DESC_SHARDS)]
+    for fp, text in descriptions.items():
+        shards[desc_shard(fp)][fp] = text
+    folder = out / "d"
+    folder.mkdir(exist_ok=True)
+    for i, part in enumerate(shards):
+        (folder / f"{i}.json").write_text(dump(part), encoding="utf-8")
 
 
 def _source_report(conn: sqlite3.Connection, events: list[dict]) -> dict:
@@ -1457,7 +1679,14 @@ def _source_report(conn: sqlite3.Connection, events: list[dict]) -> dict:
         found = r["found"] if r else None
         ok = bool(r["ok"]) if r else None
         count = published.get(name, 0)
-        if r is not None and not ok:
+        # A source we took out of the registry on purpose. Its old runs sit in
+        # the table for ever, so without this it reads as "stale" and looks
+        # like something to go and fix — tango_argentin was retired in August
+        # 2026 for listing a cancelled milonga as still on, and has been asking
+        # to be repaired ever since.
+        if name not in REGISTRY:
+            status = "retired"
+        elif r is not None and not ok:
             status = "failed"
         elif count:
             status = "ok"
@@ -2004,11 +2233,15 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # the source, but that only helps rows written after the fix, and the source
     # in question is the one that is broken — so it would never rewrite them.
     # Applied here, they are gone at the next build.
-    away = [d for d in dicts if out_of_area(d.get("town"))]
+    # The same for a row whose town is right for its calendar and wrong for the
+    # event: the place it was given is "Aix-en-Provence, France".
+    def _away(d: dict) -> bool:
+        return out_of_area(d.get("town")) or names_a_town_elsewhere(d.get("venue"))
+    away = [d for d in dicts if _away(d)]
     if away:
-        dicts = [d for d in dicts if not out_of_area(d.get("town"))]
-        print(f"  {len(away)} event(s) dropped: "
-              f"{', '.join(sorted({d['town'] for d in away}))} are outside the 06")
+        dicts = [d for d in dicts if not _away(d)]
+        where = sorted({d["town"] if out_of_area(d.get("town")) else str(d.get("venue")) for d in away})
+        print(f"  {len(away)} event(s) dropped: {', '.join(where)} are outside the 06")
     # Cancelled events stay as their own struck-through row, and must NOT be folded
     # into a collapsed range, or a single cancelled date would disappear into an
     # otherwise-active run of the same event.
@@ -2064,7 +2297,10 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     venue_list = venues.index(events, date.today().isoformat())
     # Last of all, so the duplicates are long settled and the site's own
     # "Also on …" is already on the end of the line it protects.
-    _clean_notes(events)
+    descriptions = _clean_notes(events)
+    for e in events:                      # nothing private leaves the build
+        for k in [k for k in e if k.startswith("_")]:
+            del e[k]
     stats = db.stats(conn)
 
     out = Path(out_dir)
@@ -2086,6 +2322,11 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         encoding="utf-8",
     )
 
+    # The full text of every event that has more to say than its one line. A
+    # file of its own, fetched the first time somebody opens an event: in the
+    # page it would have doubled what every visitor downloads to read a list.
+    _write_descriptions(out, descriptions)
+
     # Per-source health, published so a dead scraper is visible from outside the
     # Action on the day it dies. Tiny file, deliberately at a stable path.
     (out / "sources.json").write_text(
@@ -2095,7 +2336,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
 
     # Which listings are missing a time, a venue or a link, and whose they are.
     # A report only: nothing is dropped for having a gap. See quality.py.
-    rep = quality.report(events)
+    rep = quality.report(events, descriptions=descriptions)
     (out / "quality.json").write_text(
         json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
     print(quality.summary(rep))

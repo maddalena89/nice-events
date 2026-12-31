@@ -168,3 +168,122 @@ def test_what_counts_as_taken_down():
     assert details._is_gone(_Got(base + "/en/events/all-events/"), EXPLORE)
     assert not details._is_gone(_Got(base + "/evenement/x/"), EXPLORE)      # same event, in French
     assert not details._is_gone(_Got(EXPLORE), EXPLORE)
+
+
+# ---- 31 December 2026: the same visit keeps what the page says about the event ----
+
+def _hit(**kw):
+    base = {"times": {}, "venue": None, "seen_on": "2026-12-30", "hours": None, "days": [], "gone": False,
+            "dates": None, "desc": "", "price": None, "free": False, "place": None, "street": None}
+    base.update(kw)
+    return base
+
+
+def test_the_page_fills_the_description_the_price_and_the_venue():
+    cache = {"u": _hit(desc="Un quatuor joue Schubert.", price="Full price: 10 €, Reduced price: 5 €",
+                       place="Espace Jean Gabin", street="Place de la Gare routière")}
+    e = {"url": "u", "start": "2027-01-09", "time": "20:30"}
+    details.apply([e], cache)
+    assert e["_desc"] == "Un quatuor joue Schubert."
+    assert e["price"] == "5-10 €"                  # in the site's format, not the page's
+    assert (e["venue"], e["address"]) == ("Espace Jean Gabin", "place de la Gare routière")
+
+
+def test_the_page_never_overrides_what_the_listing_says():
+    cache = {"u": _hit(desc="From the page.", price="10 €", place="Somewhere Else")}
+    e = {"url": "u", "start": "2027-01-09", "time": "20:30", "_desc": "From the feed.", "free": True,
+         "venue": "Théâtre de la Cité"}
+    details.apply([e], cache)
+    assert e["_desc"] == "From the feed." and "price" not in e and e["venue"] == "Théâtre de la Cité"
+
+
+def test_a_venue_with_its_street_run_on_is_replaced_by_the_page_s_name_for_it():
+    # The database keeps the longer of two venue strings, so this one would
+    # never heal on its own.
+    cache = {"u": _hit(place="Auditorium Joseph Raybaud", street="Place de la République")}
+    e = {"url": "u", "start": "2027-01-09", "time": "20:30", "venue": "Auditorium Joseph Raybaud Place de la République"}
+    details.apply([e], cache)
+    assert (e["venue"], e["address"]) == ("Auditorium Joseph Raybaud", "place de la République")
+
+
+def test_free_on_the_page_is_free_on_the_site():
+    e = {"url": "u", "start": "2027-01-09", "time": "10:00"}
+    details.apply([e], {"u": _hit(free=True)})
+    assert e["free"] is True and "price" not in e
+
+
+def test_the_same_text_on_many_pages_is_the_site_talking_about_itself():
+    same = "Discover all the events of the Nice Côte d'Azur metropolis."
+    cache = {f"u{i}": _hit(desc=same) for i in range(details.BOILERPLATE_OVER + 1)}
+    cache["own"] = _hit(desc="A real description of one event.")
+    events = [{"url": u, "start": "2027-01-09", "time": "10:00"} for u in cache]
+    details.apply(events, cache)
+    assert [e.get("_desc") for e in events if e["url"] != "own"] == [None] * (details.BOILERPLATE_OVER + 1)
+    assert events[-1]["_desc"] == "A real description of one event."
+
+
+def _insert(conn, fp, url, start="2026-12-20", time="20:30"):
+    conn.execute("INSERT INTO events (fingerprint,title,start,time,town,category,url,source,first_seen,last_seen)"
+                 " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                 (fp, "T", start, time, "Nice", "scene", url, "x", "2026-11-30T04:00:00", "2026-11-30T04:00:00"))
+
+
+LD = ('<script type="application/ld+json">{"@type":"Event","name":"T","startDate":"2027-02-20T20:30",'
+      '"description":"%s","location":{"name":"Salle X"}}</script>')
+
+
+def test_pages_read_before_descriptions_were_kept_are_read_once_more(tmp_path):
+    # The listing has its time, so nothing used to send anyone back to the page.
+    a = "https://www.explorenicecotedazur.com/en/event/a/"
+    b = "https://www.explorenicecotedazur.com/en/event/b/"
+    other = "https://www.eventbrite.fr/e/c"          # not a site pages.py reads a description from
+    today = date(2026, 11, 30)
+    with db.connect(tmp_path / "e.db") as conn:
+        for i, u in enumerate((a, b, other)):
+            _insert(conn, str(i), u, start="2027-02-20")
+        # `a` was read in the old days: a row, and no description column filled.
+        conn.execute("INSERT INTO event_details (url, times, seen_on) VALUES (?,?,?)", (a, "{}", "2026-11-01"))
+        web = _Web({a: LD % "Ce que dit la page A.", b: LD % ""})
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today)[0] == 2
+        assert sorted(web.asked) == [a, b]
+        cache = details.load(conn)
+        assert cache[a]["desc"] == "Ce que dit la page A." and cache[a]["place"] == "Salle X"
+        assert cache[b]["desc"] == ""                 # looked at, and there was none
+        # Both are settled: nothing is asked again the next night…
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today)[0] == 0
+        # …and a page with no text is given another look a month later, no sooner.
+        later = date(2026, 12, 31)
+        web2 = _Web({b: LD % "Ils ont fini par l'écrire."})
+        assert details.fetch_missing(conn, budget=0, pages=web2, today=later)[0] == 1
+        assert details.load(conn)[b]["desc"] == "Ils ont fini par l'écrire."
+
+
+def test_the_description_budget_is_a_ceiling_and_soonest_events_go_first(tmp_path):
+    today = date(2026, 11, 30)
+    urls = [f"https://www.explorenicecotedazur.com/en/event/{i}/" for i in range(5)]
+    with db.connect(tmp_path / "e.db") as conn:
+        for i, u in enumerate(urls):
+            _insert(conn, str(i), u, start=f"2026-12-{20 - i:02d}")     # the last one is the soonest
+        web = _Web({u: LD % "Texte." for u in urls})
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today, desc_budget=2)[0] == 2
+        assert web.asked == [urls[4], urls[3]]
+        assert details.fetch_missing(conn, budget=0, pages=web, today=today, desc_budget=0)[0] == 0
+
+
+def test_what_follows_the_place_name_is_kept_or_is_the_name():
+    from niceevents import details as D
+
+    def run(venue, place, street=None, town="Valdeblore"):
+        e = {"venue": venue, "town": town}
+        D._fill_facts(e, {"place": place, "street": street}, set())
+        return e.get("venue"), e.get("address")
+
+    # The hamlet behind the name is where the hall is: it becomes the address.
+    assert run("Salle de Cinéma La Bolline", "Salle de Cinéma") == ("Salle de Cinéma", "La Bolline")
+    # A joining word means the name goes on, so the venue is left as it was.
+    assert run("Domaine skiable d'Auron", "Domaine skiable", town="Auron") == ("Domaine skiable d'Auron", None)
+    # The page's own street wins over what was run on behind the name.
+    assert run("Auditorium Joseph Raybaud Place de la République", "Auditorium Joseph Raybaud",
+               "Place de la République", "Levens") == ("Auditorium Joseph Raybaud", "place de la République")
+    # The town said twice is not an address.
+    assert run("Front de neige La Colmiane", "Front de neige", None, "La Colmiane") == ("Front de neige", None)

@@ -23,6 +23,7 @@ from typing import Iterator, Optional
 
 from selectolax.lexbor import LexborHTMLParser as HTMLParser
 
+from .. import describe
 from ..models import Event, classify, parse_date, parse_time, out_of_area
 
 log = logging.getLogger(__name__)
@@ -31,13 +32,16 @@ from .base import BrowserScraper, register
 BASE = "https://www.eventbrite.fr"
 
 # Eventbrite's own category slugs; --only eventbrite -v shows what each returns.
+# They moved the category pages from /d/<place>/<cat>--events/ to /b/<place>/<cat>/
+# some time before 31 Dec 2026. The old paths 301 to the new ones, which this
+# scraper's browser fetch did not follow, so the whole source had been returning
+# nothing. "all-events" is the one that kept its old shape.
 FEEDS = [
-    "/d/france--nice/business--events/",
-    "/d/france--nice/science-and-tech--events/",
+    "/b/france--nice/business/",
+    "/b/france--nice/science-and-tech/",
     "/d/france--nice/all-events/",
-    "/d/france--nice/networking--events/",
-    "/d/france--nice/music--events/",
-    "/d/france--nice/arts--events/",
+    "/b/france--nice/music/",
+    "/b/france--nice/arts/",
 ]
 PAGES = 3
 
@@ -122,7 +126,8 @@ class Eventbrite(BrowserScraper):
         price = _txt(offers.get("price")) if isinstance(offers, dict) else None
         free = price in ("0", "0.0", "0.00")
 
-        desc = (_txt(obj.get("description")) or "")[:250]
+        whole = _txt(obj.get("description")) or ""
+        desc = whole[:250]
         tm = parse_time(_txt(obj.get("startDate")) or "")
 
         return Event(
@@ -135,6 +140,7 @@ class Eventbrite(BrowserScraper):
             category=classify(name, desc, venue),
             url=_txt(obj.get("url")),
             note=" · ".join(b for b in (tm, desc) if b)[:400] or None,
+            description=describe.cap(describe.from_html(whole), describe.MAX_STORED) or None,
             price=None if free else (f"{price} €" if price else None),
             free=free,
             source=self.name,

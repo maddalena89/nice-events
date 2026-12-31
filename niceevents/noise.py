@@ -88,7 +88,7 @@ def why(e: dict) -> Optional[str]:
     if "openagenda.com/francetravail/" in url:
         return "France Travail agenda"
     title = _fold(e.get("title"))
-    text = f"{title} {_fold(e.get('note'))}"
+    text = f"{title} {_fold(e.get('_stored') or e.get('note'))}"
     if _CLOSED.search(title):
         return "a venue's closing days"
     if _JOBS.search(text):
