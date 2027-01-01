@@ -162,9 +162,10 @@ struct Weekend {
         func pick(_ e: Event, _ why: String?) -> Pick? { showing(e).map { Pick(event: e, day: $0.day, time: $0.time, reason: why) } }
 
         // Saved events count wherever they are, not only at home. A long run is
-        // saved for its last day, so it is only listed when that is now.
-        saved = Self.inOrder(hearts.filter { $0.lastDay >= first && $0.start <= last && (!$0.isLongRun || $0.lastDay <= last) }
-            .compactMap { pick($0, $0.isLongRun ? "Ends \(Day.weekdayDate($0.lastDay))" : nil) })
+        // saved for its last day, so it is only listed when that is now. A play
+        // with set dates is saved for the next one, as in the calendar.
+        saved = Self.inOrder(hearts.filter { $0.lastDay >= first && $0.start <= last && (!$0.isLongRun || $0.dates != nil || $0.lastDay <= last) }
+            .compactMap { pick($0, $0.isLongRun && $0.lastDay <= last ? "Ends \(Day.weekdayDate($0.lastDay))" : nil) })
 
         // Exhibitions are on every day, so they aren't windows, but someone who
         // saves exhibitions should still hear about one.

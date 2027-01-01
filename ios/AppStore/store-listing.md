@@ -82,16 +82,17 @@ Everything else: **not collected**. Saved events, calendar and location never le
 
 ## Screenshots
 
-Six images, in number order, in two sizes: `screenshots/6.3-inch/` (1206 x 2622, the size Apple requires) and `screenshots/` (1320 x 2868, 6.9-inch, optional, in Media Manager):
+Seven images, in number order, in two sizes: `screenshots/6.3-inch/` (1206 x 2622, the size Apple requires) and `screenshots/` (1320 x 2868, 6.9-inch, optional, in Media Manager). Made again on 1 January 2027, from version 1.4:
 
 1. `01-everything.png`
-2. `02-town.png`
+2. `02-weekend.png`
 3. `03-calendar.png`
 4. `04-map.png`
-5. `05-friday.png`
-6. `06-add.png`
+5. `05-widgets.png`
+6. `06-town.png`
+7. `07-add.png`
 
-The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the six from them.
+The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the seven from them. Apple only takes new images together with a new version.
 
 ## What's New, version 1.1
 

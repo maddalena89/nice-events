@@ -1,4 +1,4 @@
-"""Builds the six App Store images (1320 x 2868) from screenshots/raw.
+"""Builds the seven App Store images (1320 x 2868) from screenshots/raw.
 Run: python3 make_images.py"""
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
@@ -11,11 +11,12 @@ TRACK = -5
 
 PAGES = [
     ("01-everything", "feed", BLUE, WHITE, ["Everything on", "in Nice & nearby"], "Gathered every night from venues and organisers."),
-    ("02-town", "town", PAPER, INK, ["Spin the name.", "Pick your town."], "Nice, Antibes, Cannes, Menton and more."),
+    ("02-weekend", "weekend", PAPER, INK, ["Your weekend,", "every Friday"], "What you saved, and a few picks for you."),
     ("03-calendar", "detail", INK, WHITE, ["One tap, and it's", "in your calendar"], "With an alert two hours before."),
-    ("04-map", "map", BLUE, WHITE, ["See what's on", "around you"], "Find it on the map, then get directions."),
-    ("05-friday", "friday", PAPER, INK, ["Weekend ideas,", "every Friday"], "One short note a week, if you want it."),
-    ("06-add", "add", INK, WHITE, ["Something", "missing? Add it."], "It goes live once it's reviewed."),
+    ("04-map", "map", BLUE, WHITE, ["See what's on", "around you"], "Tap a pin, then swipe from one to the next."),
+    ("05-widgets", "widgets", PAPER, INK, ["On your Home", "Screen, too"], "Today, what you saved, or just the concerts."),
+    ("06-town", "town", INK, WHITE, ["Spin the name.", "Pick your town."], "Nice, Antibes, Cannes, Menton and more."),
+    ("07-add", "add", BLUE, WHITE, ["Something", "missing? Add it."], "It goes live once it's reviewed."),
 ]
 
 def face(size, name):
