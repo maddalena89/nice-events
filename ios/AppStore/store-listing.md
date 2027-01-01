@@ -38,7 +38,7 @@ FIND SOMETHING TO DO
 
 SAVE AND GO
 • Tap the heart to save an event: it goes straight into your calendar, with an alert two hours before
-• Tap a title to open the organiser's page for tickets and details
+• One tap to the organiser's page for tickets and details
 • Directions in Apple Maps
 • A map of everything on, with "near me"
 • Share any event with a link
@@ -110,3 +110,11 @@ The plain screens are in `screenshots/raw/`; `make_images.py` rebuilds the six f
 • A clearer map: each pin shows when, and nearby events share one pin that opens up as you zoom in
 • Saved suggests a few events to get you started
 • Share the app with a friend, from More
+
+## What's New, version 1.4
+
+• Your weekend on one page: the Friday note now opens what you saved and a few picks based on what you like, all worked out on your phone
+• Swipe left or right to go from one event to the next
+• The map shows a small card for each event, and you can swipe those too
+• One button for Today, evening shows included. The Tonight widget is now Today
+• A new icon
