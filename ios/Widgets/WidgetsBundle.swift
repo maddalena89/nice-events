@@ -6,7 +6,7 @@ import AppIntents
 struct WhatsOnWidgets: WidgetBundle {
     var body: some Widget {
         SavedWidget()
-        TonightWidget()
+        TodayWidget()
         WeekendWidget()
         CategoryWidget()
     }
@@ -47,46 +47,47 @@ private struct SavedEntryView: View {
     }
 }
 
-// MARK: tonight
+// MARK: today
 
-struct TonightEntry: TimelineEntry { let date: Date; let evening: Evening?; let town: String }
+struct TodayEntry: TimelineEntry { let date: Date; let picks: TodayPicks?; let town: String }
 
-struct TonightProvider: TimelineProvider {
-    func placeholder(in: Context) -> TonightEntry { TonightEntry(date: Date(), evening: Sample.evening, town: "Nice") }
-    func getSnapshot(in context: Context, completion: @escaping (TonightEntry) -> Void) {
+struct TodayProvider: TimelineProvider {
+    func placeholder(in: Context) -> TodayEntry { TodayEntry(date: Date(), picks: Sample.today, town: "Nice") }
+    func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
         Task {
             let real = await entries([Date()])[0]
-            completion(context.isPreview && (real.evening?.day.count ?? 0) == 0 ? placeholder(in: context) : real)
+            completion(context.isPreview && (real.picks?.day.count ?? 0) == 0 ? placeholder(in: context) : real)
         }
     }
-    func getTimeline(in: Context, completion: @escaping (Timeline<TonightEntry>) -> Void) {
+    func getTimeline(in: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
         Task {
             let all = await entries(WidgetData.halfHours(from: Date()))
-            completion(Timeline(entries: all, policy: .after(Date().addingTimeInterval(all[0].evening == nil ? 1800 : 6 * 3600))))
+            completion(Timeline(entries: all, policy: .after(Date().addingTimeInterval(all[0].picks == nil ? 1800 : 6 * 3600))))
         }
     }
-    private func entries(_ dates: [Date]) async -> [TonightEntry] {
+    private func entries(_ dates: [Date]) async -> [TodayEntry] {
         let events = await WidgetData.events(), town = WidgetData.town
-        return dates.map { now in TonightEntry(date: now, evening: events.map { Picks.evening($0, town: town, now: now) }, town: town) }
+        return dates.map { now in TodayEntry(date: now, picks: events.map { Picks.today($0, town: town, now: now) }, town: town) }
     }
 }
 
-struct TonightWidget: Widget {
+struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "tonight", provider: TonightProvider()) { TonightEntryView(entry: $0) }
-            .configurationDisplayName("Tonight")
-            .description("What's still to come this evening in your town.")
+        // The name it had in 1.3, so one already on a Home Screen stays.
+        StaticConfiguration(kind: "tonight", provider: TodayProvider()) { TodayEntryView(entry: $0) }
+            .configurationDisplayName("Today")
+            .description("What's still to come today in your town.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular])
     }
 }
-private struct TonightEntryView: View {
+private struct TodayEntryView: View {
     @Environment(\.widgetFamily) private var family
-    let entry: TonightEntry
+    let entry: TodayEntry
     var body: some View {
-        let list = entry.evening?.isTomorrow == true ? WidgetLink.tomorrow.url : WidgetLink.tonight.url
-        TonightView(evening: entry.evening, town: entry.town, family: family)
-            .widgetURL(family == .systemSmall || family == .accessoryRectangular ? entry.evening?.day.items.first?.url ?? list : list)
-            .containerBackground(TonightView.ground, for: .widget)
+        let list = entry.picks?.isTomorrow == true ? WidgetLink.tomorrow.url : WidgetLink.today.url
+        TodayView(picks: entry.picks, town: entry.town, family: family)
+            .widgetURL(family == .systemSmall || family == .accessoryRectangular ? entry.picks?.day.items.first?.url ?? list : list)
+            .containerBackground(TodayView.ground, for: .widget)
     }
 }
 

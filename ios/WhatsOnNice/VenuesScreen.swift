@@ -26,7 +26,7 @@ struct VenuesScreen: View {
             .background(Theme.paper)
             .navigationTitle("Venues")
             .navigationDestination(for: Venue.self) { VenueDetail(venue: $0) }
-            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+            .navigationDestination(for: Event.self) { EventPages($0, in: store.programme(of: $0)) }
             .searchable(text: $store.venueQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search venues")
             .autocorrectionDisabled()
             .sheet(isPresented: $showTowns) { TownSheet() }

@@ -33,8 +33,8 @@ enum WidgetData {
         return (try? JSONDecoder().decode(Feed.self, from: data))?.events
     }
 
-    /// Tonight changes by the half hour: things start at 20:30 too. Times are a
-    /// quarter past and to, just after `Picks.evening` lets a started event go.
+    /// Today changes by the half hour: things start at 20:30 too. Times are a
+    /// quarter past and to, just after `Picks.today` lets a started event go.
     static func halfHours(from now: Date) -> [Date] {
         let hour = Day.calendar.dateInterval(of: .hour, for: now)?.start ?? now
         let marks = (0..<56).map { hour.addingTimeInterval(Double($0) * 1800 + 900) }.filter { $0 > now }

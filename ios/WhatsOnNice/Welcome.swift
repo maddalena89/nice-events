@@ -260,8 +260,8 @@ struct WelcomeScreen: View {
             .background(.white)
 
             VStack(alignment: .leading, spacing: 14) {
-                tip("arrow.up.right", "Tap a title for tickets and the organiser's page.")
-                tip("hand.tap", "Tap anywhere else on an event for the map and directions.")
+                tip("hand.tap", "Tap an event for the map, directions and tickets.")
+                tip("hand.draw", "Then swipe left or right to see the next one.")
             }
             .padding(.top, 4)
             Text("The first time you save an event, your iPhone asks if the app can use your calendar.")
@@ -279,21 +279,20 @@ struct WelcomeScreen: View {
     // MARK: 3 — Friday
 
     private var fridayPage: some View {
-        let picks = Notifications.weekendPicks(from: store.events, days: Day.weekend)
+        let now = Weekend(events: store.events, saved: store.saved).note
         return VStack(alignment: .leading, spacing: 18) {
             title("Your weekend, every Friday at 10.")
             note("One short note a week, made on your phone. This is what it would say now:")
             HStack(alignment: .top, spacing: 12) {
-                Text("N")
-                    .font(.custom("HelveticaNeue-Bold", size: 20))
-                    .foregroundStyle(.white)
+                Image("AppMark")
+                    .resizable()
                     .frame(width: 38, height: 38)
-                    .background(Welcome.blue, in: RoundedRectangle(cornerRadius: 9))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(Notifications.weekendTitle).font(Theme.font(16, .bold))
-                    Text(picks.isEmpty ? "The best of Saturday and Sunday near you." : Notifications.digestBody(picks))
-                        .font(Theme.font(15)).lineLimit(5)
+                    Text(now?.title ?? "It's Friday. Here's your weekend").font(Theme.font(16, .bold))
+                    Text(now?.body ?? "A few things worth going out for, near you.")
+                        .font(Theme.font(15)).lineLimit(8)
                 }
                 Spacer(minLength: 0)
             }

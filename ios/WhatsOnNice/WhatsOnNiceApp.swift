@@ -3,13 +3,17 @@ import BackgroundTasks
 import UserNotifications
 
 /// Receives taps on notifications. A reminder carries the event's slug, so the
-/// tap lands on that event's page rather than just opening the app.
+/// tap lands on that event's page; the Friday note opens the weekend page.
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     @MainActor static var store: EventStore? {
-        didSet { if let slug = tapped { tapped = nil; store?.open(slug: slug) } }
+        didSet {
+            if let slug = tapped { tapped = nil; store?.open(slug: slug) }
+            if tappedWeekend { tappedWeekend = false; store?.openWeekend() }
+        }
     }
     /// A tap that started the app, before there was a store to hand it to.
     @MainActor private static var tapped: String?
+    @MainActor private static var tappedWeekend = false
 
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
@@ -17,7 +21,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        guard let slug = r.notification.request.content.userInfo["slug"] as? String else { return }
+        let info = r.notification.request.content.userInfo
+        // A note planned by an older version has no page in it, only its name.
+        if info["page"] as? String == "weekend" || r.notification.request.identifier == Notifications.weekendID {
+            await MainActor.run {
+                if let store = AppDelegate.store { store.openWeekend() } else { AppDelegate.tappedWeekend = true }
+            }
+            return
+        }
+        guard let slug = info["slug"] as? String else { return }
         await MainActor.run {
             if let store = AppDelegate.store { store.open(slug: slug) } else { AppDelegate.tapped = slug }
         }
@@ -64,6 +76,7 @@ struct WhatsOnNiceApp: App {
 
 struct RootView: View {
     @Environment(EventStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Welcome.seenKey) private var seen = false
     @State private var finished = false
 
@@ -86,7 +99,16 @@ struct RootView: View {
         // The introduction replaces the tabs rather than covering them, so it
         // is the first thing drawn and the list never flashes behind it.
         ZStack {
-            if firstTime && !finished { welcome.transition(.move(edge: .bottom)) } else { tabs }
+            if firstTime && !finished { welcome.transition(.move(edge: .bottom)) } else {
+                // Over the tabs, not a sheet: a sheet can't open while another
+                // is still closing, and the tap would be lost.
+                tabs.accessibilityHidden(store.showWeekend)
+                if store.showWeekend {
+                    WeekendScreen()
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom))
+                        .zIndex(1)
+                }
+            }
         }
         .background(Theme.paper.ignoresSafeArea())
     }
@@ -101,7 +123,7 @@ struct RootView: View {
                 .tabItem { Label("Map", systemImage: "map") }
                 .tag(EventStore.Tab.map)
             VenuesScreen()
-                .tabItem { Label("Venues", systemImage: "building.2") }
+                .tabItem { Label("Venues", systemImage: "building.columns") }
                 .tag(EventStore.Tab.venues)
             SavedScreen()
                 .tabItem { Label("Saved", systemImage: "heart") }
@@ -145,11 +167,11 @@ enum ScreenshotMode {
             store.showCategory(String(s.dropFirst(9)))
             store.dateFilters = [.weekend]
         case "map": store.tab = .map
-        case "tonight": store.dateFilters = [.tonight]
-        case "maptonight": store.dateFilters = [.tonight]; store.tab = .map
-        case "mapempty": store.dateFilters = [.tonight]; store.categories = ["business"]; store.tab = .map
+        case "today": store.dateFilters = [.today]
+        case "maptoday": store.dateFilters = [.today]; store.tab = .map
+        case "mapempty": store.dateFilters = [.today]; store.categories = ["business"]; store.tab = .map
         case "several":
-            store.dateFilters = [.tonight, .weekend]
+            store.dateFilters = [.today, .weekend]
             store.dateFilters.days = [Day.offset(6), Day.offset(8)]
             store.categories = ["concert", "danse", "scene"]
         case "saved": store.tab = .saved
@@ -157,6 +179,7 @@ enum ScreenshotMode {
         case "more": store.tab = .more
         case "add": store.tab = .more; store.showAdd = true
         case "weekend": store.dateFilters = [.weekend]
+        case "friday": store.openWeekend()
         default: break
         }
     }

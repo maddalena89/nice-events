@@ -152,7 +152,7 @@ struct RunningNowSheet: View {
             .background(Theme.paper)
             .navigationTitle("Running now")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+            .navigationDestination(for: Event.self) { EventPages($0, in: store.runningNow) }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.bold() } }
         }
     }

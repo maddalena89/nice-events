@@ -38,7 +38,7 @@ struct SavedScreen: View {
             .background(Theme.paper)
             .navigationTitle("Saved")
             .navigationBarTitleDisplayMode(items.isEmpty ? .inline : .large)
-            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+            .navigationDestination(for: Event.self) { EventPages($0, in: items, or: ideas) }
             .onAppear(perform: pick)
             .onChange(of: store.events.count, pick)
             .onChange(of: home, pick)
@@ -171,6 +171,7 @@ struct SettingsScreen: View {
                 Section {
                     Toggle("Remind me before saved events", isOn: $reminders)
                     Toggle("This weekend, every Friday", isOn: $weekend)
+                    Button("See this weekend's page") { store.openWeekend(sliding: true) }
                     if status == .denied {
                         Button("Turn on in Settings") {
                             openURL(URL(string: UIApplication.openNotificationSettingsURLString)!)
@@ -182,8 +183,8 @@ struct SettingsScreen: View {
                     Text(status == .denied
                          ? "Notifications are off for this app in the iPhone's Settings."
                          : calendarSync
-                            ? "Your calendar already alerts you for saved events; this reminder is only used when an event couldn't go into the calendar. The Friday note lists what's on in your town that weekend."
-                            : "Reminders come 2 hours before (or at 9:00 on the day for all-day events). The Friday note lists what's on in your town that weekend.")
+                            ? "Your calendar already alerts you for saved events; this reminder is only used when an event couldn't go into the calendar. The Friday note picks a few things for the weekend, based on what you save. That's worked out on your phone and stays there."
+                            : "Reminders come 2 hours before (or at 9:00 on the day for all-day events). The Friday note picks a few things for the weekend, based on what you save. That's worked out on your phone and stays there.")
                 }
 
                 Section("What's on in Nice") {

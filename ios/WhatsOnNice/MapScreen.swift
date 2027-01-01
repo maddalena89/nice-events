@@ -30,7 +30,12 @@ struct MapScreen: View {
         MKCoordinateRegion(center: .init(latitude: 43.7009, longitude: 7.2683),
                            latitudinalMeters: 6000, longitudinalMeters: 6000))
     @State private var selected: String?
+    /// All the events at one pin, from the card's "All 12 here".
     @State private var opened: MapSpot?
+    /// The event on the small card; nil when there is none.
+    @State private var card: String?
+    @State private var path: [Event] = []
+    @State private var region: MKCoordinateRegion?
     @State private var location = LocationAccess()
     @State private var locationOff = false
     @Environment(\.openURL) private var openURL
@@ -71,16 +76,16 @@ struct MapScreen: View {
     private static func step(_ scale: Double) -> Double { pow(2, (log2(scale) * 4).rounded(.up) / 4) }
 
     /// Several places under one pin: zoom until they come apart. Already close
-    /// in (about 300 m across), or all one address: show the list instead.
+    /// in (about 300 m across), or all one address: show its card.
     private func open(_ spot: MapSpot) {
         let perMeter = MKMapPointsPerMeterAtLatitude(spot.coordinate.latitude)
         let across = scale * width
-        guard spot.places.count > 1, across > 300 * perMeter else { opened = spot; return }
+        withAnimation(.snappy(duration: 0.3)) { card = spot.first.id }
+        guard spot.places.count > 1, across > 300 * perMeter else { return }
         let xs = spot.places.map(\.x), ys = spot.places.map(\.y)
         let spread = max(xs.max()! - xs.min()!, ys.max()! - ys.min()!)
         let side = max(min(spread * 1.8, across / 2), 250 * perMeter)
         let mid = MKMapPoint(x: (xs.max()! + xs.min()!) / 2, y: (ys.max()! + ys.min()!) / 2)
-        selected = nil
         withAnimation {
             position = .rect(MKMapRect(x: mid.x - side / 2, y: mid.y - side / 2, width: side, height: side))
         }
@@ -100,7 +105,10 @@ struct MapScreen: View {
     var body: some View {
         let spots = spots
         let count = spots.reduce(0) { $0 + $1.events.count }
-        NavigationStack {
+        // West to east, so swiping the card walks along the coast and the
+        // events at one address stay together.
+        let along = spots.sorted { ($0.coordinate.longitude, $0.id) < ($1.coordinate.longitude, $1.id) }
+        NavigationStack(path: $path) {
             Map(position: $position, selection: $selected) {
                 if location.allowed { UserAnnotation() }
                 // Last drawn is on top, so the soonest goes last.
@@ -114,6 +122,7 @@ struct MapScreen: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = max($0, 1) }
             .onMapCameraChange(frequency: .onEnd) { camera in
+                region = camera.region
                 let now = Self.step(camera.rect.width / width)
                 if now != scale { scale = now }
             }
@@ -145,7 +154,7 @@ struct MapScreen: View {
                                 .foregroundStyle(on ? Theme.paper : Theme.ink)
                                 .background(on ? Theme.ink : Theme.field)
                                 .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
-                                .accessibilityLabel(chip.spokenTitle)
+                                .accessibilityLabel(chip.title)
                                 .accessibilityAddTraits(on ? .isSelected : [])
                         }
                         Text("\(count) on the map")
@@ -160,22 +169,40 @@ struct MapScreen: View {
             }
             .onChange(of: store.closeSheets) { opened = nil }
             .onChange(of: selected) { _, id in
-                if let spot = spots.first(where: { $0.id == id }) { open(spot) }
+                guard let id else {
+                    withAnimation(.snappy(duration: 0.25)) { card = nil }
+                    return
+                }
+                // Already showing one of its events: the card moved, not a tap.
+                if let spot = spots.first(where: { $0.id == id }), !spot.events.contains(where: { $0.id == card }) { open(spot) }
             }
+            // The card was swiped: light its pin, and bring it into view.
+            .onChange(of: card) { _, id in
+                guard let id, let spot = spots.first(where: { $0.events.contains { $0.id == id } }), spot.id != selected else { return }
+                selected = spot.id
+                if let span = region?.span {
+                    withAnimation { position = .region(MKCoordinateRegion(center: spot.coordinate, span: span)) }
+                }
+            }
+            // Zooming regroups the pins, so the lit one may have a new name.
+            .onChange(of: scale) {
+                if let card, let spot = self.spots.first(where: { $0.events.contains { $0.id == card } }) { selected = spot.id }
+            }
+            // Other dates or towns: that event may not be on the map any more.
+            .onChange(of: count) {
+                if let card, !self.spots.contains(where: { $0.events.contains { $0.id == card } }) { selected = nil }
+            }
+            .onChange(of: store.closeSheets) { selected = nil; path = [] }
             .overlay(alignment: .bottom) {
                 if count == 0, !store.events.isEmpty { emptyNote }
-            }
-            .sheet(item: $opened, onDismiss: { selected = nil }) { spot in
-                NavigationStack {
-                    if spot.events.count == 1 {
-                        EventDetail(event: spot.first)
-                            // Without this the "Coming up at …" rows do nothing
-                            // when the card came from a map pin: this stack
-                            // declares no destination for Event, while SpotList
-                            // below declares its own.
-                            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
-                    } else { SpotList(spot: spot) }
+                else if card != nil {
+                    MapCards(spots: along, shown: $card, all: { opened = $0 }, open: { path.append($0) })
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+            }
+            .navigationDestination(for: Event.self) { EventPages($0, in: along.flatMap(\.events)) }
+            .sheet(item: $opened) { spot in
+                NavigationStack { SpotList(spot: spot) }
                     .presentationDetents([.medium, .large])
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -204,8 +231,6 @@ struct MapScreen: View {
         return VStack(alignment: .leading, spacing: 10) {
             Text(listed > 0
                  ? "The list has \(listed == 1 ? "1 event" : "\(listed) events"), but no place we can put on the map."
-                 : store.isOnlyTonight
-                 ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
                  : "Nothing on the map for these filters. Try another day or more towns.")
                 .font(Theme.font(16))
                 .foregroundStyle(Theme.ink)
@@ -277,6 +302,119 @@ struct MapPin: View {
     }
 }
 
+/// The small card over the map: one event at a time, swiped left and right.
+/// A tap opens the event; the map stays in reach behind it.
+struct MapCards: View {
+    let spots: [MapSpot]
+    @Binding var shown: String?
+    let all: (MapSpot) -> Void
+    let open: (Event) -> Void
+
+    private struct Item: Identifiable {
+        let event: Event, spot: MapSpot, place: Int
+        var id: String { event.id }
+    }
+
+    var body: some View {
+        let items = spots.flatMap { s in s.events.enumerated().map { Item(event: $1, spot: s, place: $0 + 1) } }
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(alignment: .bottom, spacing: 8) {
+                ForEach(items) { item in
+                    MapCard(event: item.event, spot: item.spot, place: item.place, all: { all(item.spot) }, open: { open(item.event) })
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityHidden(item.id != shown)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        // The card is small; at the largest sizes the event page has the room.
+        // Set here, so the card's own height stops growing with its text.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .scrollTargetBehavior(.viewAligned)
+        .scrollPosition(id: $shown)
+        // The edges of the next and previous cards show that there are some.
+        .contentMargins(.horizontal, 24, for: .scrollContent)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 32)   // clear of Apple's map credits
+        .accessibilityScrollAction { edge in
+            guard let i = items.firstIndex(where: { $0.id == shown }) else { return }
+            let to = edge == .trailing ? i + 1 : edge == .leading ? i - 1 : i
+            if items.indices.contains(to) { shown = items[to].id }
+        }
+    }
+}
+
+private struct MapCard: View {
+    @Environment(EventStore.self) private var store
+    /// One height for every card, so the row doesn't jump while it is swiped.
+    @ScaledMetric(relativeTo: .headline) private var height: CGFloat = 146
+    let event: Event
+    let spot: MapSpot
+    let place: Int
+    let all: () -> Void
+    let open: () -> Void
+
+    private var when: String {
+        let day = store.day(of: event)
+        if event.showDaysUnknown, event.start <= Day.today { return Day.line(for: event) }
+        return [Day.label(day), store.time(of: event, on: day)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        let saved = store.isSaved(event), several = spot.events.count > 1
+        HStack(alignment: .top, spacing: 4) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: open) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(when)
+                            .font(Theme.font(14, .bold, relativeTo: .subheadline))
+                            .foregroundStyle(Theme.accentText)
+                            .lineLimit(1)
+                        Text(event.title)
+                            .font(Theme.font(17, .bold, relativeTo: .headline))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(2)
+                        Text(event.placeLine)
+                            .font(Theme.font(14, relativeTo: .subheadline))
+                            .foregroundStyle(Theme.softInk)
+                            .lineLimit(1)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityHint("Opens the event")
+                if several {
+                    Button(action: all) {
+                        Text("\(place) of \(spot.events.count) here · See all")
+                            .font(Theme.font(13, .bold, relativeTo: .footnote))
+                            .foregroundStyle(Theme.ink)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                }
+            }
+            Button { store.toggleSaved(event) } label: {
+                Image(systemName: saved ? "heart.fill" : "heart")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(saved ? Theme.accentText : Theme.muted)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .padding(.top, -10)
+            .accessibilityLabel(saved ? "Remove from saved" : "Save")
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 14)
+        .padding(.top, 12)
+        .padding(.bottom, several ? 0 : 12)
+        .frame(height: height)
+        .background(Theme.paper)
+        .overlay(Rectangle().strokeBorder(Theme.ink, lineWidth: 1.5))
+    }
+}
+
 /// All the events at one pin.
 struct SpotList: View {
     @Environment(EventStore.self) private var store
@@ -307,6 +445,6 @@ struct SpotList: View {
         .background(Theme.paper)
         .navigationTitle(spot.title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+        .navigationDestination(for: Event.self) { EventPages($0, in: spot.events) }
     }
 }

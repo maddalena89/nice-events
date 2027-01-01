@@ -60,25 +60,21 @@ struct Event: Codable, Identifiable, Hashable {
     /// A long run that doesn't say which days it plays: it might be dark tonight.
     var showDaysUnknown: Bool { isLongRun && showtimes == nil && dates == nil }
 
-    /// An evening run that may or may not play tonight. Kept under "Running now".
-    var maybeTonight: Bool {
+    /// Plays this evening (18:00 or later), and the listing says so.
+    var hasShowTonight: Bool {
         let t = Day.today
-        return showDaysUnknown && start <= t && lastDay >= t && (time ?? "") >= "18:00"
+        guard start <= t, lastDay >= t, !showDaysUnknown, next(from: t).day == t else { return false }
+        return times(on: t).contains { $0 >= "18:00" }
     }
 
-    /// When it starts this evening (18:00 or later); nil if it doesn't, or if
-    /// the listing gives no time.
-    var tonightTime: String? { eveningTime(on: Day.today) }
-
-    func eveningTime(on t: String) -> String? {
-        guard start <= t, lastDay >= t, next(from: t).day == t else { return nil }
-        if showDaysUnknown { return nil }
-        let times = showtimes?[t] ?? [time].compactMap { $0 }
-        return times.filter { $0 >= "18:00" }.min()
-    }
+    /// Every start time the listing gives for a day it is on.
+    func times(on day: String) -> [String] { (showtimes?[day] ?? [time].compactMap { $0 }).sorted() }
 
     var isApproximate: Bool { approx ?? false }
     var hasPlace: Bool { lat != nil && lon != nil && !(online ?? false) }
+
+    /// "Opéra · Nice", or just "Nice" when that is all the listing says.
+    var placeLine: String { [venue == town ? nil : venue, town].compactMap { $0 }.joined(separator: " · ") }
 
     var categoryName: String { Category.name(for: category) }
 

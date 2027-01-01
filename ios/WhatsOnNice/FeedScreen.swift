@@ -36,7 +36,7 @@ struct FeedScreen: View {
                 Color.clear.frame(height: 0).background(Theme.paper)
             }
             .refreshable { await store.refresh() }
-            .navigationDestination(for: Event.self) { EventDetail(event: $0) }
+            .navigationDestination(for: Event.self) { EventPages($0, in: store.listed) }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showTowns) { TownSheet() }
             .sheet(isPresented: $showFilters) { FilterSheet() }
@@ -130,7 +130,7 @@ struct FeedScreen: View {
         .padding(.bottom, 8)
     }
 
-    /// The six date chips fill the width exactly, so none is cut off
+    /// The five date chips fill the width exactly, so none is cut off
     /// ("Next 30 days" became "30 days" to make room). Several can be on at
     /// once. Days picked in Filters show under them, each removable.
     private var dateChips: some View {
@@ -155,7 +155,7 @@ struct FeedScreen: View {
                             .overlay(Rectangle().stroke(on ? Color.clear : Theme.fieldLine, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(chip.spokenTitle)
+                    .accessibilityLabel(chip.title)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
@@ -206,8 +206,6 @@ struct FeedScreen: View {
         } else if sections.isEmpty {
             EmptyNote(text: store.isSearching
                       ? "Nothing matches “\(store.query)”."
-                      : store.isOnlyTonight
-                      ? "Nothing listed from 18:00 tonight. Try Today, or more towns."
                       : "Nothing listed for these filters. Try another day or more towns.",
                       reset: { store.resetFilters() },
                       // Carry the view into the form: the town and the day she
@@ -344,8 +342,7 @@ struct EventRow: View {
 
     private var whenText: String? { when ?? (showDate ? Day.labelYear(event.start) : time) }
 
-    /// What VoiceOver reads. The title is a button inside the row, and without
-    /// this the row was announced as a time and a place with no name.
+    /// What VoiceOver reads for the whole row.
     private var spoken: String {
         [event.title, whenText,
          showVenue ? [event.venue, event.town].compactMap { $0 }.joined(separator: ", ") : nil,
@@ -375,25 +372,14 @@ struct EventRow: View {
                 .foregroundStyle(time == nil && !showDate ? Theme.muted : Theme.ink)
                 .frame(width: big ? nil : showDate ? dateWidth : timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
-                // Same split as the site: the title goes to the organiser's
-                // page, the rest of the card opens the event page.
-                if let src = event.sourceURL {
-                    Button { openURL(src) } label: {
-                        (Text(event.title) + Text("\u{00A0}\(Image(systemName: "arrow.up.right"))").font(Theme.font(12, .bold)).foregroundStyle(Theme.muted))
-                            .font(Theme.font(17, .bold, relativeTo: .headline))
-                            .foregroundStyle(Theme.ink)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens the organiser's page")
-                } else {
-                    Text(event.title)
-                        .font(Theme.font(17, .bold, relativeTo: .headline))
-                        .foregroundStyle(Theme.ink)
-                        .multilineTextAlignment(.leading)
-                }
+                // No link here: the whole row opens the event page, and the
+                // organiser's page is one button further in.
+                Text(event.title)
+                    .font(Theme.font(17, .bold, relativeTo: .headline))
+                    .foregroundStyle(Theme.ink)
+                    .multilineTextAlignment(.leading)
                 if showVenue {
-                    Text([event.venue, event.town].compactMap { $0 }.joined(separator: " · "))
+                    Text(event.placeLine)
                         .font(Theme.font(14, relativeTo: .subheadline))
                         .foregroundStyle(Theme.softInk)
                         .lineLimit(big ? nil : 2)

@@ -50,7 +50,7 @@ struct Weekend: Equatable {
     var days: [WeekendDay] = []
 }
 
-struct Evening: Equatable {
+struct TodayPicks: Equatable {
     let isTomorrow: Bool
     let day: WeekendDay
 }
@@ -120,23 +120,27 @@ enum Picks {
         }.sorted { ($0.round, $0.kind) < ($1.round, $1.kind) }.map(\.item)
     }
 
-    /// Still to come this evening (18:00 on, as in the app's Tonight), or
-    /// tomorrow evening once everything tonight has started.
-    static func evening(_ events: [Event], town: String, now: Date) -> Evening {
+    /// Still to come today, or tomorrow once everything today has started.
+    static func today(_ events: [Event], town: String, now: Date) -> TodayPicks {
         let today = Day.string(now)
-        let tonight = evening(today, events, town: town, now: now)
-        if tonight.count > 0 { return Evening(isTomorrow: false, day: tonight) }
-        let next = evening(Day.offset(1, from: today), events, town: town, now: now)
-        return next.count > 0 ? Evening(isTomorrow: true, day: next) : Evening(isTomorrow: false, day: tonight)
+        let left = oneDay(today, events, town: town, now: now)
+        if left.count > 0 { return TodayPicks(isTomorrow: false, day: left) }
+        let next = oneDay(Day.offset(1, from: today), events, town: town, now: now)
+        return next.count > 0 ? TodayPicks(isTomorrow: true, day: next) : TodayPicks(isTomorrow: false, day: left)
     }
 
-    private static func evening(_ day: String, _ events: [Event], town: String, now: Date) -> WeekendDay {
+    /// As the app's Today: dated events, and long runs that play that evening.
+    private static func oneDay(_ day: String, _ events: [Event], town: String, now: Date) -> WeekendDay {
         let today = Day.string(now), towns: Set<String> = town.isEmpty ? [] : [town]
         var byKind: [String: [WidgetItem]] = [:], count = 0
-        for e in events where e.start <= day && e.lastDay >= day && HomeTown.matches(e, towns) {
-            guard let t = e.eveningTime(on: day), !(day == today && isOver(t, now: now, grace: 0.25)) else { continue }
+        for e in events where e.start <= day && e.lastDay >= day && HomeTown.matches(e, towns) && e.next(from: day).day == day {
+            let times = e.times(on: day)
+            if e.isLongRun, e.showDaysUnknown || !times.contains(where: { $0 >= "18:00" }) { continue }
+            let time = times.first { !(day == today && isOver($0, now: now, grace: 0.25)) }
+            // All started; or no time given, and the day is as good as done.
+            if time == nil, !times.isEmpty || (day == today && isOver("18:00", now: now, grace: 0)) { continue }
             count += 1
-            byKind[e.category, default: []].append(item(e, (day, t), today: today))
+            byKind[e.category, default: []].append(item(e, (day, time), today: today))
         }
         return WeekendDay(day: day, count: count, items: mix(byKind))
     }

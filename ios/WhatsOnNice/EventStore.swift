@@ -1,31 +1,26 @@
-import Foundation
-import Observation
+import SwiftUI
 
 enum DateFilter: Hashable {
-    case today, tonight, tomorrow, weekend, next30, any
+    case today, tomorrow, weekend, next30, any
     case day(String)
 
-    static let chips: [DateFilter] = [.today, .tonight, .tomorrow, .weekend, .next30, .any]
+    static let chips: [DateFilter] = [.today, .tomorrow, .weekend, .next30, .any]
 
     var title: String {
         switch self {
         case .today: "Today"
-        case .tonight: "Tonight"
         case .tomorrow: "Tomorrow"
         case .weekend: "Weekend"
         case .next30: "30 days"
-        case .any: "Any"
+        case .any: "Any date"
         case .day(let d): Day.label(d)
         }
     }
 
-    /// "Any" is short so six buttons fit; VoiceOver gets the full words.
-    var spokenTitle: String { self == .any ? "Any date" : title }
-
     var range: ClosedRange<String> {
         let t = Day.today
         switch self {
-        case .today, .tonight: return t...t
+        case .today: return t...t
         case .tomorrow: let d = Day.offset(1); return d...d
         case .weekend: return Day.weekend
         case .next30: return t...Day.offset(30)
@@ -35,17 +30,15 @@ enum DateFilter: Hashable {
     }
 }
 
-/// Several dates can be chosen at once and add up: Tonight and the weekend.
+/// Several dates can be chosen at once and add up: Today and the weekend.
 extension Set where Element == DateFilter {
-    /// Tap one on or off. "30 days" and "Any" already hold the shorter ones, and
-    /// Today holds Tonight, so those replace each other. Never empty: taking the
-    /// last one off goes back to the next 30 days.
+    /// Tap one on or off. "30 days" and "Any" already hold the shorter ones, so
+    /// they replace each other. Never empty: taking the last one off goes back
+    /// to the next 30 days.
     mutating func toggle(_ f: DateFilter) {
         if f == .next30 || f == .any { self = [f]; return }
         if remove(f) == nil {
             subtract([.next30, .any])
-            if f == .today { remove(.tonight) }
-            if f == .tonight { remove(.today) }
             insert(f)
         }
         if isEmpty { self = [.next30] }
@@ -64,18 +57,16 @@ extension Set where Element == DateFilter {
 
     /// The stretches of days they cover, soonest first.
     var windows: [DateWindow] {
-        map { DateWindow(range: $0.range, tonight: $0 == .tonight) }
+        map { DateWindow(range: $0.range) }
             .sorted { ($0.range.lowerBound, $0.range.upperBound) < ($1.range.lowerBound, $1.range.upperBound) }
     }
 }
 
 struct DateWindow {
     let range: ClosedRange<String>
-    var tonight = false
 
     /// The first day in here the event is on; nil if it isn't.
     func day(of e: Event) -> String? {
-        if tonight { return e.tonightTime != nil || e.maybeTonight ? range.lowerBound : nil }
         guard e.lastDay >= range.lowerBound else { return nil }
         let d = e.next(from: range.lowerBound).day
         return d <= range.upperBound ? d : nil
@@ -148,12 +139,14 @@ final class EventStore {
     var soleDay: Date? {
         guard dateFilters.count == 1 else { return nil }
         switch dateFilters.first! {
-        case .today, .tonight: return Day.date(Day.today)
+        case .today: return Day.date(Day.today)
         case .tomorrow: return Day.date(Day.offset(1))
         case .day(let iso): return Day.date(iso)
         default: return nil
         }
     }
+    /// The weekend page, opened by the Friday note or from More.
+    var showWeekend = false
     /// The introduction, replayed from More.
     var showWelcome = false
 
@@ -162,7 +155,7 @@ final class EventStore {
     var tab: Tab = .feed
     var feedPath: [Event] = []
     /// Bumped to ask every open sheet to close.
-    private(set) var closeSheets = 0
+    private(set) var closeSheets = 0 { didSet { showWeekend = false } }
 
     /// From an event page: every event in that category, on the list.
     /// Keeps the chosen towns; the date goes back to the default 30 days so
@@ -238,13 +231,30 @@ final class EventStore {
         case .event(let slug): open(slug: slug)
         case .saved: closeSheets += 1; tab = .saved
         case .category(let key): towns = HomeTown.selection; showCategory(key)
-        case .tonight, .tomorrow, .weekend:
+        case .today, .tomorrow, .weekend:
             resetFilters()
-            dateFilters = [link == .tonight ? .tonight : link == .tomorrow ? .tomorrow : .weekend]
+            dateFilters = [link == .today ? .today : link == .tomorrow ? .tomorrow : .weekend]
             feedPath = []
             closeSheets += 1
             tab = .feed
         }
+    }
+
+    /// The Friday note: its page, over whatever was open.
+    /// From the note it is simply there; from More it slides up.
+    func openWeekend(sliding: Bool = false) {
+        closeSheets += 1
+        withAnimation(sliding ? .snappy(duration: 0.4) : nil) { showWeekend = true }
+    }
+
+    /// From the weekend page: all of Friday to Sunday on the list.
+    func showWholeWeekend(in town: String?) {
+        resetFilters()
+        towns = town.map { [$0] } ?? []
+        dateFilters = Set(Weekend.days(from: Day.today).map(DateFilter.day))
+        feedPath = []
+        closeSheets += 1
+        tab = .feed
     }
 
     private var pendingSlug: String?
@@ -384,9 +394,6 @@ final class EventStore {
 
     var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    /// Tonight and nothing else. Search ignores the date, so not while searching.
-    var isOnlyTonight: Bool { dateFilters == [.tonight] && !isSearching }
-
     /// An event filed under several categories shows for any of them.
     private func inCategories(_ e: Event) -> Bool { categories.isEmpty || !categories.isDisjoint(with: e.tags) }
 
@@ -419,9 +426,9 @@ final class EventStore {
     }
 
     /// A long run normally sits under "Running now"; one with a showing this
-    /// evening is listed by its time when Tonight is on.
-    private func hasShowTonight(_ e: Event, _ w: [DateWindow]) -> Bool {
-        e.isLongRun && w.contains(where: \.tonight) && e.tonightTime != nil
+    /// evening is listed by its time when Today is on.
+    private func hasShowTonight(_ e: Event) -> Bool {
+        e.isLongRun && !isSearching && dateFilters.contains(.today) && e.hasShowTonight
     }
 
     /// One-off and short events, grouped under the day they appear on.
@@ -429,7 +436,7 @@ final class EventStore {
         let w = windows
         var byDay: [String: [Event]] = [:]
         for e in events where matches(e) {
-            if hasShowTonight(e, w) { byDay[Day.today, default: []].append(e); continue }
+            if hasShowTonight(e) { byDay[Day.today, default: []].append(e); continue }
             guard !e.isLongRun, let day = w.lazy.compactMap({ $0.day(of: e) }).first else { continue }
             byDay[day, default: []].append(e)
         }
@@ -440,29 +447,33 @@ final class EventStore {
         }
     }
 
-    /// The time to show beside an event on that day. Under "Tonight" it is the
-    /// evening showing, even when there is a matinee too.
+    /// The time to show beside an event on that day.
     func time(of e: Event, on day: String) -> String? {
-        if !isSearching, dateFilters.contains(.tonight), day == Day.today, let t = e.tonightTime { return t }
-        return e.next(from: day).time
+        e.next(from: day).time
     }
 
     /// Exhibitions, seasons and anything else on for 5+ days.
     var runningNow: [Event] {
         let w = windows
         return events.filter { e in
-            e.isLongRun && !hasShowTonight(e, w) && matches(e) && w.contains {
-                $0.tonight ? e.maybeTonight : e.start <= $0.range.upperBound && e.lastDay >= $0.range.lowerBound
+            e.isLongRun && !hasShowTonight(e) && matches(e) && w.contains {
+                e.start <= $0.range.upperBound && e.lastDay >= $0.range.lowerBound
             }
         }
         .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
     }
 
+    /// Everything on the list in the order it is shown, for swiping through.
+    var listed: [Event] { sections.flatMap(\.events) + runningNow }
+
+    /// The rest of the programme where this one is on.
+    func programme(of e: Event) -> [Event] { e.venueKey.flatMap { venueIndex.venue(id: $0)?.events } ?? [] }
+
     var visibleCount: Int { sections.reduce(0) { $0 + $1.events.count } }
 
     // MARK: saved
 
-    private static let savedKey = "saved.events.v1"
+    nonisolated private static let savedKey = "saved.events.v1"
 
     func isSaved(_ e: Event) -> Bool { saved.contains { $0.id == e.id } }
 
@@ -492,9 +503,12 @@ final class EventStore {
     private func persistSaved() {
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: Self.savedKey) }
         WidgetBridge.publish(saved: saved)
+        // The Friday note is about what you like, so it follows the hearts.
+        let all = events
+        Task { await Notifications.planWeekend(from: all) }
     }
 
-    private static func readSaved() -> [Event] {
+    nonisolated static func readSaved() -> [Event] {
         guard let data = UserDefaults.standard.data(forKey: savedKey) else { return [] }
         return (try? JSONDecoder().decode([Event].self, from: data)) ?? []
     }

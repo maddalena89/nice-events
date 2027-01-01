@@ -14,7 +14,7 @@ enum Notifications {
     static let remindersKey = "notify.reminders"
     static let weekendKey = "notify.weekend"
     static let refreshTaskID = "com.whatsonnice.refresh"
-    private static let weekendID = "weekend-digest"
+    static let weekendID = "weekend-digest"
 
     private static var center: UNUserNotificationCenter { .current() }
 
@@ -73,21 +73,19 @@ enum Notifications {
     // MARK: Friday "this weekend" note
 
     /// Plans (or replaces) one notification for the coming Friday at 10:00,
-    /// built from the weekend's listings in the reader's town. Re-run whenever the feed
+    /// built from the weekend's listings and what is saved. Re-run whenever either
     /// changes, so it always reflects the latest data the phone has.
     static func planWeekend(from events: [Event]) async {
         center.removePendingNotificationRequests(withIdentifiers: [weekendID])
         guard weekendOn, !events.isEmpty, await requestPermission() else { return }
         guard let friday = nextFriday10() else { return }
 
-        let fri = Day.string(friday)
-        let sat = Day.offset(1, from: fri), sun = Day.offset(2, from: fri)
-        let picks = weekendPicks(from: events, days: sat...sun)
-        guard !picks.isEmpty else { return }
-
+        // Written as of that Friday morning, from the same summary its page shows.
+        guard let note = Weekend(events: events, saved: EventStore.readSaved(), now: friday).note else { return }
         let content = UNMutableNotificationContent()
-        content.title = weekendTitle
-        content.body = digestBody(picks)
+        content.title = note.title
+        content.body = note.body
+        content.userInfo = ["page": "weekend"]
         content.sound = .default
         let parts = Day.calendar.dateComponents(in: Day.zone, from: friday)
         let trigger = UNCalendarNotificationTrigger(
@@ -95,33 +93,6 @@ enum Notifications {
                                          day: parts.day, hour: 10, minute: 0),
             repeats: false)
         try? await center.add(UNNotificationRequest(identifier: weekendID, content: content, trigger: trigger))
-    }
-
-    static var weekendTitle: String {
-        HomeTown.name.isEmpty ? "This weekend on the coast" : "This weekend in \(HomeTown.name)"
-    }
-
-    static func weekendPicks(from events: [Event], days: ClosedRange<String>) -> [Event] {
-        let towns = HomeTown.selection
-        return events.filter { HomeTown.matches($0, towns) && !$0.isLongRun && days.contains($0.start) }
-    }
-
-    /// "42 things on, including Jazz at X (Sat 21:00), a brocante in Y and Z."
-    /// One pick per category, in a fixed order, so the note isn't three milongas.
-    static func digestBody(_ events: [Event]) -> String {
-        let order = ["concert", "scene", "expo", "marche", "danse", "visite", "sport", "social", "atelier"]
-        var chosen: [Event] = []
-        for cat in order where chosen.count < 3 {
-            let pool = events.filter { $0.category == cat }.sorted { ($0.start, $0.time ?? "99") < ($1.start, $1.time ?? "99") }
-            if let first = pool.first(where: { $0.time != nil }) ?? pool.first { chosen.append(first) }
-        }
-        let names = chosen.map { e -> String in
-            let day = Day.weekdayName(e.start)
-            return "\(e.title) (\(day)\(e.time.map { " \($0)" } ?? ""))"
-        }
-        let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " and " + names.last! : names.first ?? ""
-        let total = events.count == 1 ? "1 thing on" : "\(events.count) things on"
-        return total + (events.count > chosen.count ? ", including " : ": ") + list + "."
     }
 
     private static func nextFriday10() -> Date? {

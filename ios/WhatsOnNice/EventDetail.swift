@@ -3,6 +3,56 @@ import MapKit
 import EventKit
 import EventKitUI
 
+/// An event page you can swipe: left for the next one in the list it was opened
+/// from, right for the one before.
+struct EventPages: View {
+    /// Fixed when the page opens, so a heart or a refresh can't move the pages.
+    @State private var events: [Event]
+    @State private var shown: String?
+
+    /// `or`: a second list on the same screen, when the event isn't in the first.
+    init(_ event: Event, in list: [Event], or other: [Event] = []) {
+        let found = [list, other].first { $0.contains { $0.id == event.id } } ?? [event]
+        var seen = Set<String>()
+        _events = State(initialValue: found.filter { seen.insert($0.id).inserted })
+        _shown = State(initialValue: event.id)
+    }
+
+    private var index: Int { events.firstIndex { $0.id == shown } ?? 0 }
+
+    var body: some View {
+        let i = index, event = events[i]
+        ScrollView(.horizontal, showsIndicators: false) {
+            LazyHStack(spacing: 0) {
+                ForEach(events) { e in
+                    EventDetail(event: e)
+                        .containerRelativeFrame(.horizontal)
+                        // Only the page in view, or VoiceOver reads the next one too.
+                        .accessibilityHidden(e.id != event.id)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $shown)
+        .scrollDisabled(events.count < 2)
+        .background(Theme.paper)
+        .toolbarBackground(Theme.paper, for: .navigationBar)
+        .navigationTitle(events.count > 1 ? "\(i + 1) of \(events.count)" : "")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: event.siteURL, subject: Text(event.title),
+                          message: Text("\(event.title) — \(Day.line(for: event)), \(event.town)"))
+            }
+        }
+        .accessibilityScrollAction { edge in
+            let to = edge == .trailing ? i + 1 : edge == .leading ? i - 1 : i
+            if events.indices.contains(to) { withAnimation { shown = events[to].id } }
+        }
+    }
+}
+
 struct EventDetail: View {
     @Environment(EventStore.self) private var store
     @Environment(\.openURL) private var openURL
@@ -39,7 +89,7 @@ struct EventDetail: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     info("calendar", whenText)
-                    if let v = event.venue { info("mappin.and.ellipse", "\(v), \(event.town)") }
+                    if let v = event.venue, v != event.town { info("mappin.and.ellipse", "\(v), \(event.town)") }
                     else { info("mappin.and.ellipse", event.town) }
                     if event.online == true { info("globe", "Online") }
                 }
@@ -74,13 +124,6 @@ struct EventDetail: View {
             .padding(16)
         }
         .background(Theme.paper)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: event.siteURL, subject: Text(event.title),
-                          message: Text("\(event.title) — \(Day.line(for: event)), \(event.town)"))
-            }
-        }
         .sheet(isPresented: $addingToCalendar) {
             CalendarEditor(event: event).ignoresSafeArea()
         }

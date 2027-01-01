@@ -14,7 +14,7 @@ enum AppGroup {
 
 /// Where a tap on a widget goes.
 enum WidgetLink: Equatable {
-    case event(String), category(String), tonight, tomorrow, weekend, saved
+    case event(String), category(String), today, tomorrow, weekend, saved
 
     var url: URL {
         var c = URLComponents()
@@ -22,7 +22,7 @@ enum WidgetLink: Equatable {
         switch self {
         case .event(let slug): c.host = "event"; c.queryItems = [.init(name: "id", value: slug)]
         case .category(let key): c.host = "category"; c.queryItems = [.init(name: "id", value: key)]
-        case .tonight: c.host = "tonight"
+        case .today: c.host = "today"
         case .tomorrow: c.host = "tomorrow"
         case .weekend: c.host = "weekend"
         case .saved: c.host = "saved"
@@ -36,7 +36,7 @@ enum WidgetLink: Equatable {
         switch (c.host, id) {
         case ("event", let id?): self = .event(id)
         case ("category", let id?) where Category.all.contains { $0.key == id }: self = .category(id)
-        case ("tonight", _): self = .tonight
+        case ("today", _), ("tonight", _): self = .today   // "tonight": widgets drawn by 1.3
         case ("tomorrow", _): self = .tomorrow
         case ("weekend", _): self = .weekend
         case ("saved", _): self = .saved

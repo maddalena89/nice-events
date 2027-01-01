@@ -13,10 +13,10 @@ enum Sample {
             WidgetItem(id: $0.0, slug: "", title: $0.0, day: Day.offset($0.1, from: t), time: $0.2, place: "Nice", until: false, today: t)
         }
     }
-    static var evening: Evening {
+    static var today: TodayPicks {
         let t = Day.today
         let rows = concerts.map { WidgetItem(id: $0.id, slug: "", title: $0.title, day: t, time: $0.time, place: $0.place, until: false, today: t) }
-        return Evening(isTomorrow: false, day: WeekendDay(day: t, count: 3, items: rows))
+        return TodayPicks(isTomorrow: false, day: WeekendDay(day: t, count: 3, items: rows))
     }
     static var weekend: Weekend {
         let days = Day.weekend
@@ -188,20 +188,20 @@ struct SavedView: View {
     }
 }
 
-// MARK: tonight
+// MARK: today
 
-/// Black day and night, like the sky it's about.
-struct TonightView: View {
-    let evening: Evening?
+/// Black day and night.
+struct TodayView: View {
+    let picks: TodayPicks?
     let town: String
     let family: WidgetFamily
 
     static let ground = Color(UIColor(hex: 0x0F0F0E))
     private let ink = Color(UIColor(hex: 0xF1EFE9)), soft = Color(UIColor(hex: 0xA8A399)), blue = Color(UIColor(hex: 0x8A9BFF))
-    private var name: String { evening?.isTomorrow == true ? "Tomorrow night" : "Tonight" }
+    private var name: String { picks?.isTomorrow == true ? "Tomorrow" : "Today" }
 
     var body: some View {
-        if let e = evening, let first = e.day.items.first {
+        if let e = picks, let first = e.day.items.first {
             switch family {
             case .accessoryRectangular:
                 VStack(alignment: .leading, spacing: 0) {
@@ -213,11 +213,11 @@ struct TonightView: View {
             default: rows(e)
             }
         } else if family == .accessoryRectangular {
-            Text(evening == nil ? "Couldn't load events" : "Quiet night").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-        } else if evening == nil {
+            Text(picks == nil ? "Couldn't load events" : "Quiet day").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+        } else if picks == nil {
             Note(title: "Couldn't load events", text: "It tries again by itself.", color: ink, soft: soft)
         } else {
-            Note(title: "Quiet night", text: "Nothing listed \(place(town)) this evening.", color: ink, soft: soft)
+            Note(title: "Quiet day", text: "Nothing more listed \(place(town)) today.", color: ink, soft: soft)
         }
     }
 
@@ -226,7 +226,7 @@ struct TonightView: View {
             .lineLimit(1).minimumScaleFactor(0.5).widgetAccentable()
     }
 
-    private func small(_ e: Evening, _ i: WidgetItem) -> some View {
+    private func small(_ e: TodayPicks, _ i: WidgetItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             heading(32).frame(height: 28)
             Spacer(minLength: 4)
@@ -242,7 +242,7 @@ struct TonightView: View {
         .widgetText()
     }
 
-    private func rows(_ e: Evening) -> some View {
+    private func rows(_ e: TodayPicks) -> some View {
         let large = family != .systemMedium
         let shown = e.day.top(large ? 6 : 3)
         return VStack(alignment: .leading, spacing: 0) {
