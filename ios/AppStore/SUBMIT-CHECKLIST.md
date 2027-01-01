@@ -37,6 +37,7 @@ Updated 18 December 2026. The new developer account is active and set in the pro
 10. **30 December:** version 1.1 (build 4) uploaded and submitted: "Waiting for Review". Tonight, new map, suggestions in Saved, Share the app. Releases by itself on approval.
 11. **31 December:** 1.1 and 1.2 pulled, version 1.3 (build 6) submitted in their place. It was approved and on the App Store by 1 January 2027.
 12. **1 January 2027:** version 1.4 (build 7) uploaded and submitted, 12:48: "Waiting for Review". Weekend page, swiping, map card, only Today, new icon. Releases by itself on approval. The store pictures are still the old ones (arrows after titles, plain N on the Friday note).
+13. **1 January 2027, 13:28:** 1.4 (build 7) pulled and 1.4 (build 8) submitted in its place: "Waiting for Review". Adds the fix for saved plays with set dates on the weekend page, and the seven new store pictures in both sizes.
 
 Review usually takes one to three days. Apple may ask a question by message in App Store Connect; answer there.
 
