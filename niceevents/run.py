@@ -259,6 +259,8 @@ def cmd_build(args) -> int:
     with db.connect(args.db) as conn:
         n, out = build(conn, out_dir=args.out, weather=weather)
     print(f"  built {out}/index.html with {n} events")
+    from .indexnow import announce
+    print("  " + announce(out))
     return 0
 
 

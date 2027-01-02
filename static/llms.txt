@@ -35,9 +35,34 @@ is the answer.
 
 - [Que faire à Nice ce soir](https://whatsonnice.com/ce-soir/): what starts this evening, from 17:00.
 - [Que faire à Nice aujourd'hui](https://whatsonnice.com/aujourd-hui/): everything on today.
+- [Que faire à Nice demain](https://whatsonnice.com/demain/): everything on tomorrow.
 - [Que faire à Nice ce week-end](https://whatsonnice.com/ce-week-end/): the coming Saturday and Sunday.
 - [Que faire à Nice cette semaine](https://whatsonnice.com/cette-semaine/): the next seven days.
 - [Gratuit](https://whatsonnice.com/gratuit/): free events in the next seven days.
+
+## Answers by month
+
+One page per month at `https://whatsonnice.com/agenda/<mois>/`, always about the
+next one to come: [janvier](https://whatsonnice.com/agenda/janvier/),
+[février](https://whatsonnice.com/agenda/fevrier/),
+[mars](https://whatsonnice.com/agenda/mars/), and so on to
+[décembre](https://whatsonnice.com/agenda/decembre/). Month names are French and
+without accents in the address. Months far ahead hold only what has been
+announced so far.
+
+## Answers by who it is for
+
+- [Events in English](https://whatsonnice.com/in-english/): comedy, tours, language exchanges and meetups where English is enough.
+- [With children](https://whatsonnice.com/en-famille/): que faire à Nice avec des enfants.
+
+## Answers by venue
+
+Every theatre, concert hall, library or bar with at least five events coming up
+has its programme on a page of its own, listed at
+[Venues in Nice](https://whatsonnice.com/venues/) — for example
+[Opéra Nice Côte d'Azur](https://whatsonnice.com/venues/opera-nice-cote-d-azur/) and
+[Anthéa, Antibes](https://whatsonnice.com/venues/anthea/). These are independent
+listings, not the venues' own sites.
 
 ## Answers by kind of thing
 
