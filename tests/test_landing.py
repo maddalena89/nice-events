@@ -118,7 +118,7 @@ def test_jsonld_never_describes_rows_that_were_trimmed_off(tmp_path):
     html = (tmp_path / "in" / "vence" / "index.html").read_text(encoding="utf-8")
     blob = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1)
     doc = json.loads(blob.replace("\\u003c", "<").replace("\\u003e", ">").replace("\\u0026", "&"))
-    rows = html.count('<li class="row">')
+    rows = html.count('<li class="row"')
     assert doc["numberOfItems"] == landing.MAX_JSONLD <= rows
 
 
@@ -129,7 +129,7 @@ def test_page_carries_its_own_canonical_and_title(tmp_path):
     # Decoded, because autoescape writes the apostrophe as &#39; and the
     # ampersand as &amp; — correct HTML, but not what a reader or a crawler sees.
     text = htmllib.unescape(html)
-    assert "<title>What's on in Vence · events, concerts & brocantes" in text
+    assert "<title>What's on in Vence · Que faire à Vence" in text
     assert "Que faire à Vence" in text          # the French phrasing people search
 
 

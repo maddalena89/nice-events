@@ -1,3 +1,33 @@
+{#- One row, used by every list on the page. `place` is off on a venue's own
+    page, where it would repeat the heading on every line; the kind of event
+    goes there instead. `gone_after` is the last day the row is true, read by
+    the script at the foot of the page. -#}
+{%- macro row(e, t) -%}
+  <li class="row"{% if e.gone_after %} data-end="{{ e.gone_after }}"{% endif %}>
+    <div class="t">{{ t }}</div>
+    <div>
+      <div class="ttl">{% if e.cancelled %}<span class="off">Cancelled</span><s>{% endif %}<a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.cancelled %}</s>{% endif %}{% if e.free and not e.cancelled %}<span class="free">Free</span>{% endif %}</div>
+      {%- if e.note or e.runs %}<div class="sub">{% if e.runs %}{{ e.runs }}{% if e.note %} · {% endif %}{% endif %}{{ e.note or "" }}</div>{% endif %}
+    </div>
+    {%- if page.kind == "venue" %}
+    <div class="where"><span>{{ kinds.get(e.category, "") }}</span></div>
+    {%- else %}
+    {%- set tp = town_path.get(e.town) %}{% set vp = venue_path.get(e.venueKey) %}
+    <div class="where"><b>{% if tp and tp != page.path %}<a href="{{ tp }}">{{ e.town }}</a>{% else %}{{ e.town }}{% endif %}</b>{% if e.venue %}<span> · {% if vp %}<a href="{{ vp }}">{{ e.venue }}</a>{% else %}{{ e.venue }}{% endif %}</span>{% endif %}</div>
+    {%- endif %}
+  </li>
+{%- endmacro -%}
+{%- macro links(head, items) -%}
+  {%- if items %}
+  <h2>{{ head }}</h2>
+  <ul>
+    {%- for l in items %}
+    <li><a href="{{ l.path }}"{% if l.path == page.path %} aria-current="page"{% endif %}>{{ l.name }} <span style="color:var(--muted)">{{ l.count }}</span></a></li>
+    {%- endfor %}
+    {{- caller() if caller else "" }}
+  </ul>
+  {%- endif %}
+{%- endmacro -%}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -31,6 +61,12 @@
     list of events, in order); the Event objects describe the things on it. Both
     are rendered from the same rows shown below, so they cannot drift. #}
 <script type="application/ld+json">{{ page.jsonld|safe }}</script>
+{%- if page.crumbs %}
+<script type="application/ld+json">{{ page.crumbs|safe }}</script>
+{%- endif %}
+{%- if page.venue_ld %}
+<script type="application/ld+json">{{ page.venue_ld|safe }}</script>
+{%- endif %}
 <style>
 :root{color-scheme:light;--ink:#0e0e0e;--paper:#f4f2ed;--accent:#1f3bff;--muted:#67645c;--rule:#d8d4cb}   /* #7d7970 was 3.88:1 on the cream */
 *{box-sizing:border-box;margin:0;padding:0}
@@ -66,6 +102,17 @@ h1 em{font-style:normal;color:var(--accent)}
 .where{font-size:12.5px;text-align:right}
 .where b{font-weight:600}
 .where span{color:var(--muted)}
+.where a{color:inherit;text-decoration:none}
+.where a:hover{color:var(--accent);text-decoration:underline}
+.ttl s{color:var(--muted)}
+.off{display:inline-block;margin-right:7px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;
+  border:1px solid var(--ink);padding:1px 5px;vertical-align:1px}
+.dir{list-style:none}
+.dir li{display:flex;gap:4px 14px;flex-wrap:wrap;justify-content:space-between;align-items:baseline;
+  padding:11px 0;border-bottom:1px solid var(--rule)}
+.dir a{font-size:16.5px;font-weight:600;letter-spacing:-.01em;color:var(--ink);text-decoration:none}
+.dir a:hover{color:var(--accent);text-decoration:underline}
+.dir span{font-size:12.5px;color:var(--muted)}
 .free{display:inline-block;margin-left:7px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;
   background:var(--accent);color:#fff;padding:2px 5px;vertical-align:1px}
 .more{margin-top:26px;font-size:14px}
@@ -105,48 +152,49 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
 <h1>{{ page.h1_pre }}<em>{{ page.h1_em }}</em></h1>
 <p class="lede">{{ page.lede }}<span class="fr" lang="fr">{{ page.lede_fr }}</span></p>
 
-<p class="count">{{ page.count }} listed{% if page.window_note %} · {{ page.window_note }}{% endif %}</p>
+<p class="count"><span id="n">{{ page.count }}</span> listed{% if page.window_note %} · {{ page.window_note }}{% endif %}</p>
 
 {#- Things already running go first, under their own heading. Bucketed under
     their start date they would put a heading from two months ago at the top of
     a page about what is on now. #}
+{%- macro running() %}
 {% if page.ongoing %}
-<h2 class="daymark"><b>Running now</b><span>open over several days</span></h2>
+<h2 class="daymark"><b>{{ page.ongoing_head }}</b><span>open over several days</span></h2>
   <ul class="evlist">
   {%- for e in page.ongoing %}
-  <li class="row">
-    <div class="t">{{ e.until }}</div>
-    <div>
-      <div class="ttl"><a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.free %}<span class="free">Free</span>{% endif %}</div>
-      {%- if e.note %}<div class="sub">{{ e.note }}</div>{% endif %}
-    </div>
-    <div class="where"><b>{{ e.town }}</b>{% if e.venue %}<span> · {{ e.venue }}</span>{% endif %}</div>
-  </li>
+  {{ row(e, e.until) }}
   {%- endfor %}
   </ul>
 {% endif %}
+{%- endmacro %}
+{% if not page.ongoing_last %}{{ running() }}{% endif %}
 
-{% for day, items in page.days %}
+{#- `after` is the following day on the pages about today, tonight and
+    tomorrow. See landing.collect_when. #}
+{% for day, items in page.days + page.after %}
 <h2 class="daymark"><b>{{ day.label }}</b><span>{{ day.year }}</span></h2>
   <ul class="evlist">
   {%- for e in items %}
-  <li class="row">
-    <div class="t">{{ e.time or ((e.showtimes or {}).get(e.start) or ["—"])[0] }}</div>
-    <div>
-      <div class="ttl"><a href="/?e={{ e.slug }}">{{ e.title }}</a>{% if e.free %}<span class="free">Free</span>{% endif %}</div>
-      {%- if e.note %}<div class="sub">{{ e.note }}</div>{% endif %}
-    </div>
-    <div class="where"><b>{{ e.town }}</b>{% if e.venue %}<span> · {{ e.venue }}</span>{% endif %}</div>
-  </li>
+  {{ row(e, e.time or ((e.showtimes or {}).get(e.start) or ["—"])[0]) }}
   {%- endfor %}
   </ul>
 {% endfor %}
 
-{% if not page.days and not page.ongoing %}
-<p class="more">Nothing listed here at the moment. <a href="/">See everything on across the 06 →</a></p>
-{% else %}
-<p class="more"><a href="/">See everything on across Nice and the 06 →</a>
-  {%- if page.truncated %} This page shows the next {{ page.window_days }} days.{% endif %}</p>
+{% if page.ongoing_last %}{{ running() }}{% endif %}
+
+{% for town, rows in page.directory or [] %}
+<h2 class="daymark"><b>{{ town }}</b><span>{{ rows|length }} {{ "place" if rows|length == 1 else "places" }}</span></h2>
+  <ul class="dir">
+  {%- for v in rows %}
+  <li><a href="{{ v.path }}">{{ v.name }}</a><span>{{ v.count }} events · next {{ v.when }}, {{ v.next }}</span></li>
+  {%- endfor %}
+  </ul>
+{% endfor %}
+
+<p class="more" id="none"{% if page.days or page.ongoing or page.after or page.directory %} hidden{% endif %}>Nothing listed here at the moment. <a href="/">See everything on across the 06 →</a></p>
+{% if page.days or page.ongoing or page.after or page.directory %}
+<p class="more">{% if page.app_link %}<a href="{{ page.app_link }}">See {{ page.h1_em }} on the map and in the full list →</a>{% else %}<a href="/">See everything on across Nice and the 06 →</a>{% endif %}
+  {%- if page.truncated %} This page shows the first {{ page.shown }} of {{ page.count }}.{% endif %}</p>
 {% endif %}
 
 {#- Every one of the 43 town and category pages carried exactly one call to
@@ -165,27 +213,17 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
   <a class="getapp-btn" href="https://apps.apple.com/app/id6849239699">Get it on the App Store</a>
 </div>
 
-<nav class="links">
-  {%- if when_links %}
-  <h2>By when</h2>
-  <ul>
-    {%- for l in when_links %}
-    <li><a href="{{ l.path }}"{% if l.path == page.path %} aria-current="page"{% endif %}>{{ l.name }} <span style="color:var(--muted)">{{ l.count }}</span></a></li>
-    {%- endfor %}
-  </ul>
+<nav class="links" aria-label="Browse by when, month, town, venue or category">
+  {{- links("By when", when_links) }}
+  {{- links("By month", month_links) }}
+  {%- if venue_links %}
+  {%- call links(venue_head, venue_links) %}
+    <li><a href="/venues/">All {{ n_venues }} venues</a></li>
+  {%- endcall %}
   {%- endif %}
-  <h2>By town</h2>
-  <ul>
-    {%- for l in town_links %}
-    <li><a href="{{ l.path }}"{% if l.path == page.path %} aria-current="page"{% endif %}>{{ l.name }} <span style="color:var(--muted)">{{ l.count }}</span></a></li>
-    {%- endfor %}
-  </ul>
-  <h2>By what's on</h2>
-  <ul>
-    {%- for l in cat_links %}
-    <li><a href="{{ l.path }}"{% if l.path == page.path %} aria-current="page"{% endif %}>{{ l.name }} <span style="color:var(--muted)">{{ l.count }}</span></a></li>
-    {%- endfor %}
-  </ul>
+  {{- links("By town", town_links) }}
+  {{- links("By what's on", cat_links) }}
+  {{- links("For", aud_links) }}
 </nav>
 
 <div class="foot">
@@ -194,5 +232,21 @@ nav.links a[aria-current=page]{background:var(--ink);color:var(--paper);border-c
 </div>
 
 </div>
+{#- The site is rebuilt once a day, late in the morning. From midnight until
+    then this page would still be yesterday's, and "tonight" last night's. So
+    the rows whose last day has gone take themselves off, by the date in Nice
+    rather than wherever the reader is. Without JavaScript nothing is wrong,
+    only longer: every row sits under its own date. #}
+<script>
+(function(){try{
+  var day=new Date(Date.now()+{{ page.ahead }}*864e5).toLocaleDateString("sv-SE",{timeZone:"Europe/Paris"}),gone=0;
+  document.querySelectorAll("li[data-end]").forEach(function(li){if(li.dataset.end<day){li.remove();gone++;}});
+  if(!gone)return;
+  document.querySelectorAll(".evlist").forEach(function(ul){if(!ul.children.length){ul.previousElementSibling.remove();ul.remove();}});
+  var left=document.querySelectorAll(".evlist .row").length,n=document.getElementById("n");
+  n.textContent={% if page.after %}left{% else %}Math.max(left,n.textContent-gone){% endif %};
+  if(!left)document.getElementById("none").hidden=false;
+}catch(e){}})();
+</script>
 </body>
 </html>

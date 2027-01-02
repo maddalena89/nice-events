@@ -93,6 +93,15 @@ CREATE TABLE IF NOT EXISTS landing_pages (
     last_full  TEXT                   -- the last day it had enough events to earn one
 );
 
+CREATE TABLE IF NOT EXISTS venue_pages (
+    slug       TEXT PRIMARY KEY,      -- "theatre-francis-gag", as in /venues/<slug>/
+    key        TEXT NOT NULL,         -- venues.index()'s key for the place
+    name       TEXT NOT NULL,
+    town       TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_full  TEXT                   -- the last day it had enough events to earn one
+);
+
 CREATE TABLE IF NOT EXISTS runs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     scraper    TEXT NOT NULL,
@@ -657,5 +666,26 @@ def remember_town_pages(conn, pages: list[tuple[str, str]]) -> None:
            ON CONFLICT(slug) DO UPDATE SET name = excluded.name,
                                            last_full = excluded.last_full""",
         [(slug, name, today, today) for slug, name in pages],
+    )
+    conn.commit()
+
+
+def known_venue_pages(conn) -> dict[str, dict]:
+    """Every venue page ever published: slug -> its key, name and town. Same
+    promise as the town pages: an address, once given, goes on working."""
+    return {r["slug"]: {"key": r["key"], "name": r["name"], "town": r["town"]}
+            for r in conn.execute("SELECT slug, key, name, town FROM venue_pages")}
+
+
+def remember_venue_pages(conn, pages: list[dict]) -> None:
+    """Record the venue pages that earned their place in this build."""
+    today = date.today().isoformat()
+    conn.executemany(
+        """INSERT INTO venue_pages (slug, key, name, town, first_seen, last_full)
+                VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(slug) DO UPDATE SET key = excluded.key, name = excluded.name,
+                                           town = excluded.town,
+                                           last_full = excluded.last_full""",
+        [(p["slug"], p["key"], p["name"], p["town"], today, today) for p in pages],
     )
     conn.commit()

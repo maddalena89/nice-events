@@ -21,6 +21,7 @@ import shutil
 import sqlite3
 import unicodedata
 from datetime import date, datetime, timedelta
+from html import escape as html_escape
 from pathlib import Path
 from typing import Optional
 
@@ -43,6 +44,7 @@ from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_t
                      extra_categories, slugify,
                      weekly_weekdays)
 from .overrides import apply_override
+from .schema import event_ld
 from .scrapers.harvest import _price_from_text, _town_from_text
 
 TPL_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -1730,60 +1732,8 @@ _paris_offset = paris_offset
 _ld_datetime = ld_datetime
 
 
-def _event_ld(e: dict, base: str) -> dict:
-    """One schema.org/Event object.
-
-    Only facts the database actually holds. Nothing is inferred to make the
-    markup look richer: a wrong price or a made-up organiser is worse than an
-    absent one, both for the reader and for the site's standing with Google.
-    """
-    ld: dict = {
-        "@type": "Event",
-        "name": e.get("title", ""),
-        "startDate": _ld_datetime(e["start"], e.get("time") or
-                                  next(iter((e.get("showtimes") or {}).get(e["start"], [])), None)),
-        "eventStatus": "https://schema.org/EventCancelled" if e.get("cancelled")
-                       else "https://schema.org/EventScheduled",
-    }
-    # Only a genuinely LATER end date. Some rows carry end == start, and emitting
-    # that as a bare date next to a timed start ("…T17:30+02:00" ending
-    # "2026-08-06") reads as an event finishing at midnight before it began —
-    # invalid, and Search Console rejects the item for it.
-    if e.get("end") and e["end"] > e["start"]:
-        ld["endDate"] = _ld_datetime(e["end"], None)
-
-    if e.get("online"):
-        ld["eventAttendanceMode"] = "https://schema.org/OnlineEventAttendanceMode"
-        ld["location"] = {"@type": "VirtualLocation", "url": e.get("url") or base + "/"}
-    else:
-        ld["eventAttendanceMode"] = "https://schema.org/OfflineEventAttendanceMode"
-        ld["location"] = {
-            "@type": "Place",
-            "name": e.get("venue") or e.get("town", ""),
-            "address": {
-                "@type": "PostalAddress",
-                "addressLocality": e.get("town", ""),
-                "addressRegion": "Alpes-Maritimes",
-                "addressCountry": "FR",
-            },
-        }
-        if e.get("address"):
-            ld["location"]["address"]["streetAddress"] = e["address"]
-
-    if e.get("note"):
-        ld["description"] = e["note"]
-    if e.get("slug"):
-        # Where this event lives on THIS site. Deliberately the resolved query
-        # form rather than the pretty /slug short link: the short link is served
-        # by 404.html and bounces via JavaScript, and pointing a crawler at a
-        # redirect chain is a good way to have the markup quietly ignored.
-        ld["url"] = f"{base}/?e={e['slug']}"
-    img = e.get("image")
-    if isinstance(img, str) and img.startswith("http"):
-        ld["image"] = img
-    if e.get("free"):
-        ld["isAccessibleForFree"] = True
-    return ld
+#: One description of an event, shared with the landing pages. See schema.py.
+_event_ld = event_ld
 
 
 def _events_jsonld(events: list[dict], base: str, today: Optional[date] = None) -> str:
@@ -1852,7 +1802,10 @@ def _site_jsonld(base: str) -> str:
                 "name": SITE_TITLE,
                 "url": f"{base}/",
                 "logo": f"{base}/icon-512.png",
-                "sameAs": ["https://www.instagram.com/whatsonnice/"],
+                # Where else this is the same thing: that is how an engine ties
+                # the app and the account to the site rather than to a stranger.
+                "sameAs": ["https://www.instagram.com/whatsonnice/",
+                           "https://apps.apple.com/app/id6849239699"],
                 "areaServed": {
                     "@type": "AdministrativeArea",
                     "name": "Alpes-Maritimes",
@@ -2072,6 +2025,10 @@ def _seed_feed(events: list[dict]) -> list[dict]:
     return out
 
 
+#: What Googlebot reads of an HTML file, uncompressed, before it stops.
+PAGE_LIMIT = 2 * 1024 * 1024
+
+
 def _sitemap(base: str, updated: date, extra: list[str] | None = None) -> str:
     """Every real, crawlable URL on the site.
 
@@ -2086,15 +2043,20 @@ def _sitemap(base: str, updated: date, extra: list[str] | None = None) -> str:
     Landing pages get 0.8: clearly below the home page, clearly above privacy.
     changefreq daily is honest — the whole site rebuilds every morning.
     """
-    pages = [
-        ("/", "daily", "1.0"),
-        ("/privacy.html", "yearly", "0.3"),
-    ]
+    pages = [("/", "daily", "1.0"), ("/privacy.html", "yearly", "0.3")]
     pages += [(path, "daily", "0.8") for path in (extra or [])]
+
+    # <lastmod> only where the page really is rewritten each morning. It was on
+    # every line, so the privacy page claimed to have changed every day since
+    # August. Google uses these dates only while it finds them to be true.
+    def lastmod(path: str) -> str:
+        return ("" if path in ("/privacy.html", "/add/")
+                else f"    <lastmod>{updated.isoformat()}</lastmod>\n")
+
     urls = "\n".join(
         f"  <url>\n"
         f"    <loc>{base}{path}</loc>\n"
-        f"    <lastmod>{updated.isoformat()}</lastmod>\n"
+        f"{lastmod(path)}"
         f"    <changefreq>{freq}</changefreq>\n"
         f"    <priority>{pri}</priority>\n"
         f"  </url>"
@@ -2416,6 +2378,13 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # and therefore ranks for none of them in particular.
     when_pages = landing.collect_when(events)
     when_links = landing.when_links(when_pages)
+    # The other three questions people arrive with: which month, which venue,
+    # and is it for children or in English. All of it was already in the feed,
+    # behind filters that only JavaScript can reach.
+    month_pages = landing.collect_months(events)
+    aud_pages = landing.collect_audiences(events)
+    venue_pages = landing.collect_venues(events, venue_list, db.known_venue_pages(conn))
+    db.remember_venue_pages(conn, [p for p in venue_pages if not p["thin"]])
 
     html = tpl.render(
         title=SITE_TITLE,
@@ -2458,6 +2427,12 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         site_jsonld=_site_jsonld(base) if base else "",
         town_links=town_links,
         when_links=when_links,
+        month_links=landing.page_links(month_pages),
+        aud_links=landing.page_links(aud_pages),
+        # Escaped here: the home page's template does not do it, and a venue's
+        # name is somebody else's text.
+        venue_links=[{**v, "name": html_escape(v["name"]), "key": html_escape(v["key"])}
+                     for v in landing.venue_links(venue_pages)],
         cat_links=cat_links,
         week_count=week_count,
         seed_feed=_seed_feed(events),
@@ -2472,6 +2447,14 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         coffee_url=COFFEE_URL,
     )
     (out / "index.html").write_text(html, encoding="utf-8")
+    # Googlebot reads the first 2 MB of a page and stops. This one carries every
+    # listing for the script to draw, so it grows with the feed: 1.6 MB for
+    # 2,000 listings. Everything a crawler needs is written above that data, so
+    # going over loses the event markup at the end rather than the page, but it
+    # should be somebody's decision and not a surprise.
+    size = len(html.encode("utf-8"))
+    if size > PAGE_LIMIT * 0.9:
+        print(f"  WARNING: the home page is {size / 1e6:.2f} MB; search engines stop reading at 2 MB")
 
     # PWA + static assets: manifest, service worker, icons. Copied verbatim from
     # static/ so the site is installable to a phone home screen and opens offline.
@@ -2493,7 +2476,8 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     extra = landing.render_all(
         TPL_DIR, town_pages, cat_pages, base, updated,
         og_image=f"{base}/og.png" if base else "",
-        out=out, when_pages=when_pages,
+        out=out, when_pages=when_pages, month_pages=month_pages,
+        aud_pages=aud_pages, venue_pages=venue_pages,
     )
 
     # /add/ — a real address for the one thing on this site that could not be

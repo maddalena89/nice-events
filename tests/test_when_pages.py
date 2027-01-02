@@ -60,8 +60,48 @@ def test_online_and_cancelled_events_are_not_somewhere_to_go():
     assert len(_pages(evs)["tonight"]["events"]) == 3
 
 
-def test_a_page_with_almost_nothing_on_it_is_not_built():
-    assert "tonight" not in _pages([ev("2026-11-09", "20:00"), ev("2026-11-09", "21:00")])
+def test_a_quiet_evening_keeps_its_page_but_is_not_put_forward():
+    """It used not to be built at all, so /ce-soir/ answered 404 whenever fewer
+    than three things were on: the address Google had indexed, gone for a day."""
+    pages = collect_when([ev("2026-11-09", "20:00"), ev("2026-11-09", "21:00")], today=MON)
+    tonight = next(p for p in pages if p["key"] == "tonight")
+    assert tonight["thin"] and len(tonight["events"]) == 2
+    assert "Tonight" not in [l["name"] for l in when_links(pages)]
+
+
+def test_every_when_page_is_built_even_with_nothing_on():
+    assert {p["path"] for p in collect_when([], today=MON)} == {
+        "/ce-soir/", "/aujourd-hui/", "/demain/", "/ce-week-end/", "/cette-semaine/", "/gratuit/"}
+
+
+def test_tonight_carries_tomorrow_evening_too():
+    """The site is rebuilt late in the morning. Until then, tonight's page was
+    last night's."""
+    p = _pages([ev("2026-11-09", "20:00"), ev("2026-11-10", "20:30"), ev("2026-11-10", "10:00")])
+    assert [e["start"] for e in p["tonight"]["events"]] == ["2026-11-09"]
+    assert [e["time"] for e in p["tonight"]["after"]] == ["20:30"]
+    assert len(p["today"]["after"]) == 2
+
+
+def test_on_a_sunday_the_weekend_page_carries_the_next_one():
+    sunday = date(2026, 11, 15)
+    evs = [ev("2026-11-15"), ev("2026-11-21"), ev("2026-11-22"), ev("2026-11-18")]
+    assert [e["start"] for e in _pages(evs, sunday)["weekend"]["after"]] == ["2026-11-21", "2026-11-22"]
+    # Any other day the two are the same weekend, and it is not listed twice.
+    assert _pages(evs, MON)["weekend"]["after"] == []
+
+
+def test_tomorrow_is_tomorrow():
+    p = _pages([ev("2026-11-09"), ev("2026-11-10"), ev("2026-11-11")])["tomorrow"]
+    assert p["path"] == "/demain/" and [e["start"] for e in p["events"]] == ["2026-11-10"]
+
+
+def test_an_exhibition_is_not_something_happening_tonight():
+    """It carries the hour of its opening night for as long as it is open."""
+    long_run = ev("2026-10-01", "18:30", end="2027-05-31", category="expo")
+    opening = ev("2026-11-09", "18:30", category="expo")
+    p = _pages([long_run, opening])["tonight"]
+    assert [e["start"] for e in p["events"]] == ["2026-11-09"]
 
 
 def test_the_nav_reads_in_the_order_of_a_day():
