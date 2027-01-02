@@ -322,12 +322,14 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-
    at 50% each ("MARKETS & FÊTES" / "OTHER" stretched to half the page) while the
    row above sat at 25%. A grid gives every cell the same width regardless of how
    many fall on the last row.
-   4 and 3 both divide the 12 categories exactly, so there's never a ragged row.
+   Ten words plus "All the events", which takes two cells: twelve, and 4 and 3
+   both divide that exactly, so there's never a ragged row.
    The container draws top+left; each cell draws its own right+bottom. That way
    the outer edges are single hairlines, not doubled. */
 .cats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--ink);border-right:0;border-bottom:0;margin-bottom:22px}
 .cat{display:flex;align-items:center;justify-content:center;text-align:center;font-size:0.6875rem;letter-spacing:.1em;text-transform:uppercase;padding:10px 6px;cursor:pointer;border-right:1px solid var(--ink);border-bottom:1px solid var(--ink);user-select:none;white-space:nowrap;font-weight:600}
 .cat:hover{background:var(--hover)}
+#cat-all{grid-column:span 2}
 .cat.on{background:var(--ink);color:var(--paper)}
 .cat i{font-style:normal;opacity:.5;margin-left:5px;font-weight:400}
 button{font:inherit;font-size:0.6875rem;letter-spacing:.1em;text-transform:uppercase;font-weight:600;padding:9px 16px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
@@ -707,14 +709,16 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .row,#bar,#exhibs{scroll-margin-top:140px}
  #exhibs{scroll-margin-top:72px}
 
- /* Dates: one scrolling row of buttons and a calendar. */
+ /* Dates: four buttons and a calendar, all in view at once from 360px up, so
+    "Today" is never off the edge. Narrower than that, the row scrolls. */
  #when{display:none}
- .whenrow{display:flex;gap:8px;flex:1 0 100%;min-width:0}
- .whenchips{flex:1 1 auto;min-width:0;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
+ .whenrow{display:flex;gap:5px;flex:1 0 100%;min-width:0}
+ .whenchips{flex:1 1 auto;min-width:0;display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;
    -webkit-overflow-scrolling:touch}
  .whenchips::-webkit-scrollbar{display:none}
- .whenchips button,.whencal{flex:none;min-height:40px;height:auto;padding:0 13px;font-size:0.7188rem;
-   font-weight:700;letter-spacing:.08em}
+ .whenchips button,.whencal{flex:none;min-height:40px;height:auto;padding:0 5px;font-size:0.7188rem;
+   font-weight:700;letter-spacing:.02em}
+ .whenchips button{flex:1 0 auto}
  /* The chosen date is marked by one black block that glides from button to
     button, rather than each button filling in on its own. The only animation
     Maddalena kept from the motion prototype (18 Sep 2026). */
@@ -726,7 +730,7 @@ dialog[open]::backdrop{animation:bdfade .2s ease}
  .whenchips button.on,.whenchips button.on:hover{color:var(--paper)}
  .whencal.on{background:var(--ink);color:var(--paper)}
  @media(prefers-reduced-motion:reduce){.whenind,.whenchips button{transition:none}}
- .whencal{width:44px;padding:0;display:flex;align-items:center;justify-content:center}
+ .whencal{width:42px;padding:0;display:flex;align-items:center;justify-content:center}
  .bar.searching .whenrow{opacity:.4}
 
  /* Town, Filters and On now share one row; the rest moved into the panel. */
@@ -1052,7 +1056,7 @@ body.view-map::after{display:none}
  #mapwrap{margin-bottom:0}
  .vn-top{margin-top:10px}
  /* Four tabs on a narrow phone: the second count is the one to give up. */
- @media(max-width:374px){ .viewswitch button{font-size:.625rem;letter-spacing:0;padding:0 3px} #onnow-n{display:none} .slim-mark{font-size:15px} }
+ @media(max-width:374px){ .whenchips button{padding:0 3px;letter-spacing:0} .viewswitch button{font-size:.625rem;letter-spacing:0;padding:0 3px} #onnow-n{display:none} .slim-mark{font-size:15px} }
 }
 
 /* The Easter egg: a small blue card, whatever the screen size. */
@@ -1168,7 +1172,7 @@ body.view-map::after{display:none}
   </div>
 </header>
 
-<div class="marquee" id="band" role="group" aria-label="Browse by category or town"><div class="marquee-inner" id="mq"></div></div>
+<div class="marquee" id="band" role="group" aria-label="Filter by what you feel like doing"><div class="marquee-inner" id="mq"></div></div>
 
 {# Phone only: once the big masthead has scrolled away, this slim bar slides in
    with the name and "Add event", so the list gets the room and the brand stays.
@@ -1192,11 +1196,9 @@ body.view-map::after{display:none}
   <div class="whenrow" id="whenrow">
     <div class="whenchips" id="whenchips" role="group" aria-label="When">
       <span class="whenind" id="whenind" aria-hidden="true"></span>
-      <button type="button" data-w="30">30 days</button>
       <button type="button" data-w="today">Today</button>
       <button type="button" data-w="tomorrow">Tomorrow</button>
       <button type="button" data-w="weekend">Weekend</button>
-      <button type="button" data-w="7">7 days</button>
       <button type="button" data-w="">Any date</button>
     </div>
     <button type="button" class="whencal" data-w="pick" aria-label="Pick a date">
@@ -1220,11 +1222,10 @@ body.view-map::after{display:none}
     <option value="today">Today</option>
     <option value="tomorrow">Tomorrow</option>
     <option value="weekend">This weekend</option>
-    <option value="7">Next 7 days</option>
-    <option value="30" selected>Next 30 days</option>
-    {# Restored: without this there is no way to reach the ~1400 events that
-       start more than a month out, and they are the ones worth planning for. #}
-    <option value="">Any date</option>
+    {# What the page opens on. "Next 7 days" and "Next 30 days" went on 2 Jan
+       2027: Maddalena wants these four and the calendar, nothing else. The
+       list runs in date order, so the top of it is the same either way. #}
+    <option value="" selected>Any date</option>
     {# One specific day. Picking it reveals the calendar box beside the menu;
        with ~3600 listings, "what's on the 27th" is the question people ask. #}
     <option value="pick">Pick a date…</option>
@@ -1269,20 +1270,7 @@ body.view-map::after{display:none}
   </button>
 </div>
 
-{#- Example searches. Words, not a rotating placeholder: #q has no visible
-    label, so its placeholder is its only visible text and must not move about
-    under someone's eyes. Buttons, so nobody has to type "bibliothèque" with its
-    accents. The words come from search_tips() at build time and only ship if
-    they clear a floor against the real feed — "yoga", "vin", "kizomba" and
-    "surf" all read like fine suggestions and all return nothing. Server-
-    rendered on purpose: a crawler reads it on the first pass, and scoring words
-    in the browser would cost a pass over 2000 events before the feed paints.
-    OUTSIDE .bar: a new flex child there jumps ahead of #q on a phone and forces
-    the desktop bar onto two rows. #}
-{% if search_tips %}<p class="qtip" id="qtip">Try{% for w in search_tips %}{% if not loop.first %}{{ " or" if loop.last else "," }}{% endif %}
-  <button type="button">{{ w }}</button>{% endfor %}.</p>{% endif %}
-{#- Where a spelling correction speaks. Its own element rather than rewriting
-    #qtip, whose words are server-rendered. #qfix says the sentence and #tally
+{#- Where a spelling correction speaks. #qfix says the sentence and #tally
     says the count: one live region each, neither repeating the other. The
     sentence used to be aria-hidden here and copied into #tally instead, which
     printed it twice on a phone once the phone's count became visible. #}
@@ -1728,6 +1716,13 @@ const EVENTS = JSON.parse(document.getElementById("data").textContent);
 // older cached feed without `tags` working rather than blanking the chips.
 const tagsOf = e => e.tags || [e.category];
 const CATNAME = {{ cat_json }};
+// The ten words the page is filtered by (doing.py): what you do there, not what
+// shelf it is on. An event can carry several, or none (a blood donation), and
+// then it is only in "All the events". The old categories stay for what they
+// are good at: the label on a row, the search, and the phone apps.
+const WORDS = {{ word_json }};
+const wordsOf = e => e.do || [];
+const inWords = e => !active.size || wordsOf(e).some(w => active.has(w));
 const $ = id => document.getElementById(id);
 // A Date's calendar day as it reads on the clock. Never toISOString(): that is
 // UTC, so until 1 or 2 in the morning in Nice it still said yesterday.
@@ -1772,21 +1767,13 @@ const SLUG_MAP = new Map(EVENTS.filter(e => e.slug).map(e => [e.slug, e]));
 const HL_HIT = FP_MAP.get(HL_PARAM) || SLUG_MAP.get(HL_PARAM);
 const HL_FP = HL_HIT ? HL_HIT.fingerprint : HL_PARAM;
 
-// The band. One word per category plus a few towns; tapping one applies that
-// filter (it used to type the word into search, so "Milongas" missed a salsa
-// night). Words stay broad on purpose: tango, salsa and swing are all "Dance".
-// Written three times over so it can be swiped a long way in either direction.
-$("mq").innerHTML = (() => {
-  const words = [["danse","Dance"],["concert","Concerts"],["marche","Brocantes & fêtes"],["expo","Exhibitions"],
-    ["autre","Clubs & nights out"],["scene","Stage & theatre"],["social","Expat socials"],["business","Tech & AI"],
-    ["visite","Guided visits"],["atelier","Talks & workshops"],["sport","Sport"]].map(([k,w])=>["k",k,w])
-    .concat([["Beaulieu-sur-Mer","Beaulieu-sur-Mer"],["Villefranche-sur-Mer","Villefranche"],["Èze","Èze"],
-      ["Cagnes-sur-Mer","Cagnes"],["Antibes","Antibes"]].map(([k,w])=>["t",k,w]))
-    // Never a word that leads nowhere.
-    .filter(([ty,k])=>EVENTS.some(e=>ty==="k"?tagsOf(e).includes(k):(!e.online&&e.town===k)));
-  const run = words.map(([ty,k,w])=>`<span><button type="button" data-${ty}="${k}">${w.replace("&","&amp;")}</button></span>`).join("");
-  return run+run+run;
-})();
+// The band: the ten words, and nothing else. Tapping one turns it on, tapping it
+// again turns it off. Written out six times: three copies so it can be swiped a
+// long way in either direction, each of them twice over, because ten short words
+// are narrower than a big screen and the band would run out of them.
+const WORD_KEYS = Object.keys(WORDS).filter(k => EVENTS.some(e => wordsOf(e).includes(k)));  // never one that leads nowhere
+$("mq").innerHTML = WORD_KEYS
+  .map(k => `<span><button type="button" data-k="${k}">${WORDS[k]}</button></span>`).join("").repeat(6);
 
 // "All the events" — the default view, black and active the moment the page
 // loads. It turns off as soon as a real category is picked, and back on when
@@ -1803,12 +1790,10 @@ allEl.onclick=()=>{
 };
 $("cats").appendChild(allEl);
 
-const cats = [...new Set(EVENTS.flatMap(tagsOf))]
-  .sort((a,b)=>Object.keys(CATNAME).indexOf(a)-Object.keys(CATNAME).indexOf(b));
-cats.forEach(k=>{
+WORD_KEYS.forEach(k=>{
   const el=document.createElement("div");
   el.className="cat"; el.dataset.k=k;
-  el.innerHTML=`${CATNAME[k]||k}<i>0</i>`;
+  el.innerHTML=`${WORDS[k]}<i>0</i>`;
   el.onclick=()=>{
     active.has(k)?active.delete(k):active.add(k);
     el.classList.toggle("on");
@@ -2497,6 +2482,8 @@ function inTod(e, tod){
   return all.some(t => { let h = +t.slice(0,2); if(h < 6) h += 24; return h >= TOD[tod][0] && h < TOD[tod][1]; });
 }
 
+// The part of a long list still to be drawn, and how to draw it now (render()).
+var drawT = 0, drawRest = () => {};
 function render(){
   const typed=$("q").value.trim(), qw=qwords(typed), when=$("when").value;
   // The opt-out is remembered on the FOLDED words, not the raw string: keyed on
@@ -2507,13 +2494,10 @@ function render(){
   // `q` as a flag only — nothing calls .includes on it any more.
   const q = qw.length ? typed : "";
   // A typed search looks EVERYWHERE: every town, every date from today on. The
-  // page opens on Nice and the next 30 days, so a search scoped to those found
-  // nothing for an event in Monaco next month, and read as "search is broken"
+  // page opens on Nice, so a search scoped to that found nothing for an event
+  // in Monaco, and read as "search is broken"
   // (Salon Prive MC, 18 Sep 2026). The ignored controls are dimmed meanwhile.
   $("bar").classList.toggle("searching", !!q);
-  // Gone the moment there is something else to read: a query, a category that
-  // would narrow what the word finds, or the Venues tab, where most of the
-  // suggested words match a handful of places rather than a page of events.
   $("day").hidden = when!=="pick";
   // Online events are off unless asked for. This site is about being somewhere;
   // a Zoom call that surfaced under "near Nice" is noise until someone opts in.
@@ -2521,10 +2505,6 @@ function render(){
   const freeOnly=$("freeonly").checked;
   const tod=$("tod").value;
   let from=TODAY,to="2099-12-31";
-  // "today" is matched BEFORE the numeric branch on purpose: +"today" is NaN, so
-  // falling through would build an Invalid Date, and every comparison against an
-  // Invalid Date is false. The page would just go empty, with nothing logged and
-  // nothing to distinguish it from "genuinely nothing on today".
   // from===to is correct, not a degenerate case: overlaps() compares two ranges,
   // so an exhibition that opened in June and is still running today still matches.
   if(q) {}                                      // searching: from today, no end
@@ -2534,7 +2514,6 @@ function render(){
   // One chosen day. Anything on then matches, including a run that opened
   // earlier and is still on, because overlaps() compares ranges.
   else if(when==="pick") from=to=($("day").value||TODAY);
-  else if(when) to=addDays(TODAY, +when);
   const byTown = !q && townSel.size;
 
   // Everything but the "who for" choice first, so each of its three options can
@@ -2551,7 +2530,7 @@ function render(){
   // on it compared 3 against 119, called the fix a win, and then printed
   // "Showing bar" over a page reading 0 listings.
   const seen = qs => pick(qs).filter(e =>
-    (!active.size || tagsOf(e).some(t => active.has(t))) && audOk(e)).length;
+    inWords(e) && audOk(e)).length;
   let wide = pick(qw);
   // Two triggers, and the second is the interesting one.
   //
@@ -2602,15 +2581,7 @@ function render(){
   }
   qUsed = fixed && !fixed.offer ? fixed.words : qw;
   shownFix = fixed;
-  // Down here rather than beside the other bar state above: `freeOnly` and
-  // `tod` are `const`s declared partway through this function, and reading one
-  // earlier is a temporal dead zone — render() threw on every keystroke.
-  // Hidden whenever a filter is on that the suggestion was never counted
-  // against: "tango" is offered on a promise of 151 listings, and with Free
-  // only ticked it lands on 5.
-  if($("qtip")) $("qtip").hidden = !!q || active.size > 0 || view === "venues"
-    || freeOnly || !!tod || audSel.size > 0;
-  // Painted here and not beside the #qtip toggle above: `fixed` is a `let`
+  // Painted here and not with the other bar state above: `fixed` is a `let`
   // declared on the line above, and reading it earlier in the same function is
   // a temporal dead zone — render() threw on every keystroke.
   // A correction over an empty page is not worth printing: it would be the
@@ -2642,26 +2613,26 @@ function render(){
   const base=audSel.size ? wide.filter(audOk) : wide;
   document.querySelectorAll("[data-aud]").forEach(el=>{
     const k=el.dataset.aud;
-    const n=wide.filter(e=>(!active.size||tagsOf(e).some(t=>active.has(t)))&&audOf(e).includes(k)&&
+    const n=wide.filter(e=>inWords(e)&&audOf(e).includes(k)&&
       [...audSel].every(o=>o===k||audOf(e).includes(o))).length;
     if(el.tagName==="I") el.textContent=n;
     else { el.querySelector("i").textContent=n; setOn(el, audSel.has(k)); }
   });
   [...$("cats").children].forEach(el=>{
     const c=el.querySelector("i"); if(!c) return;        // skip the "All" chip
-    c.textContent=base.filter(e=>tagsOf(e).includes(el.dataset.k)).length;});
+    c.textContent=base.filter(e=>wordsOf(e).includes(el.dataset.k)).length;});
 
   // Unique events that pass the category filter — this is what the tally counts,
   // so "42 listings" means 42 events, never 42 × the days they run.
-  const matched=base.filter(e=>!active.size||tagsOf(e).some(t=>active.has(t)));
+  const matched=base.filter(inWords);
 
   // Multi-day exhibitions are pulled OUT of the day feed — otherwise every one
   // that's open today lands on today's date and floods the page day after day.
   // They live in their own standing section instead, and the feed keeps the
   // one-off things people actually plan an evening around. The section follows
-  // the category filter like everything else: pick Stage & theatre and you see
+  // the word filter like everything else: pick Watch and you see
   // the theatre runs there, once each, rather than one per day below.
-  const standing = base.filter(e=>isStanding(e)&&(!active.size||tagsOf(e).some(t=>active.has(t))));
+  const standing = base.filter(e=>isStanding(e)&&inWords(e));
   const feed = matched.filter(inFeed);
 
   // Expand to (day, event) pairs. Only when a category is being browsed does a
@@ -2710,18 +2681,18 @@ function render(){
   // What the dots cover, in words, so the map's note says "today" rather than
   // leaving someone to guess which days those 120 events are spread over.
   // A search ignores the date chips (the `if(q)` above clears the range), so
-  // naming the chip read "130 events in the next 30 days" over a map holding
+  // naming the chip read "130 events this weekend" over a map holding
   // listings that run to November.
   rangeLabel = q ? "on any date"
     : when === "today" ? "today" : when === "tomorrow" ? "tomorrow"
-    : when === "weekend" ? "this weekend" : when === "7" ? "in the next 7 days"
-    : when === "30" ? "in the next 30 days" : when === "pick" ? `on ${fmtDay(from)}`
+    : when === "weekend" ? "this weekend" : when === "pick" ? `on ${fmtDay(from)}`
     : "on any date";
   if(mapOn) drawDots();
   if(view === "venues") renderVenues();
   syncPhoneBar(when, feed.length);
 
   const list=$("list"); list.innerHTML="";
+  clearTimeout(drawT); drawRest = () => {};
   if(!pairs.length){
     // Name the gap in the visitor's own terms — their town, their day — and ask
     // for it. The form opens with both already filled in.
@@ -2776,9 +2747,9 @@ function render(){
   // innerHTML + appendChild per row. The old loop did that ~420 times on a
   // default view, which is ~420 separate HTML parses and ~420 insertions into a
   // live, already-styled tree. Same markup, a third of the time.
-  let last=null,i=0;
+  let last=null,i=0,drawn=0;
   const html=[];
-  pairs.forEach(([slot,e])=>{
+  const row=([slot,e])=>{
     const ongoing=e.start<slot;
     if(slot!==last){
       // Close the previous day's list before opening the next one. Same shape as
@@ -2838,9 +2809,27 @@ function render(){
       <div class="where"><b>${esc(e.town)}</b>
         <span${e.address?` title="${esc(e.address)}"`:""}>${e.venue?esc(e.venue):""}</span></div>
       <div class="kind">${esc(CATNAME[e.category]||e.category)}</div></li>`);
-  });
-  if(last!==null) html.push(`</ul>`);     // close the final day's list
-  list.innerHTML=html.join("");
+  };
+  // "Any date" is over a thousand rows, and drawing them all before answering a
+  // tap is a long wait on an older phone. So the first days go in at once and
+  // the rest follow in pieces straight after, always in whole days so that every
+  // list opened is also closed.
+  const days=n=>{
+    html.length=0; last=null;
+    for(const stop=drawn+n; drawn<pairs.length && (drawn<stop || pairs[drawn][0]===last);) row(pairs[drawn++]);
+    return html.join("")+"</ul>";
+  };
+  const add=n=>{
+    list.insertAdjacentHTML("beforeend", days(n));
+    if(SPLIT && SPLIT.matches) markSelected();
+  };
+  const more=()=>{ if(drawn<pairs.length){ add(200); drawT=setTimeout(more, 0); } };
+  // For whoever needs a row further down than that: a shared link, or a page
+  // going back to where it was left.
+  drawRest=()=>{ clearTimeout(drawT); if(drawn<pairs.length) add(pairs.length); };
+  // Far down the page already: a short list would pull the reader up with it.
+  list.innerHTML=days(scrollY > 4000 ? pairs.length : 120);
+  drawT=setTimeout(more, 0);
   syncPane();
   keepPlace();
 }
@@ -2875,8 +2864,8 @@ $("fs-where").onclick = e => {
 };
 function syncPhoneBar(when, count){
   document.querySelectorAll("#whenrow [data-w], #fs-when [data-w]").forEach(b => setOn(b, b.dataset.w === when));
-  // Keep the chosen date button in view: "30 days", the default, sits past the
-  // right edge on a phone, and an unseen selection reads as no selection.
+  // Keep the chosen date button in view: on a narrow phone "Any date", the
+  // default, can sit past the edge, and an unseen selection reads as none.
   const on = $("whenchips").querySelector(".on"), row = $("whenchips");
   const ind = $("whenind");
   if(on){
@@ -2926,12 +2915,10 @@ $("fsheet-reset").onclick = () => $("reset").click();
 $("fsheet").addEventListener("click", e => { if(e.target === $("fsheet")) $("fsheet").close(); });
 
 // ---------- the band ----------
-// Tapping a word shows that category (or town) and nothing else; tapping it
-// again goes back. The words on the band, the category boxes and the town menu
-// are three handles on the same two sets, so they always agree.
+// One tap on, one tap off, as many as you like: the same thing the boxes do. The
+// words on the band and the boxes are two handles on one set, so they agree.
 function syncBand(){
-  document.querySelectorAll("#mq button").forEach(b => setOn(b, b.dataset.k
-    ? active.has(b.dataset.k) : townSel.has(b.dataset.t)));
+  document.querySelectorAll("#mq button").forEach(b => setOn(b, active.has(b.dataset.k)));
 }
 function syncCats(){
   document.querySelectorAll("#cats .cat").forEach(c => c.classList.toggle("on",
@@ -2939,16 +2926,10 @@ function syncCats(){
 }
 $("mq").addEventListener("click", e => {
   const b = e.target.closest("button"); if(!b) return;
-  const was = b.classList.contains("on");
+  const k = b.dataset.k;
   $("q").value = "";                          // a left-over search would hide the result
-  if(b.dataset.k){
-    active.clear(); if(!was) active.add(b.dataset.k);
-    syncCats();
-  } else {
-    townSel.clear();
-    if(!was) townSel.add(b.dataset.t); else if(TOWNS.includes("Nice")) townSel.add("Nice");
-    syncTown();
-  }
+  if(active.has(k)) active.delete(k); else active.add(k);
+  syncCats();
   render();
   // Only move the page when the result is out of sight; otherwise leave the band
   // under the finger so another word can be tried.
@@ -2988,8 +2969,9 @@ $("mq").addEventListener("click", e => {
   addEventListener("pointerup", () => { if(drag && drag.moved){ const d = drag; setTimeout(() => { if(drag === d) drag = null; }, 0); } else drag = null; });
   band.addEventListener("click", e => { if(drag && drag.moved){ e.stopPropagation(); e.preventDefault(); } }, true);
   if("IntersectionObserver" in window) new IntersectionObserver(([en]) => { seen = en.isIntersecting; }).observe(band);
-  // Copies two and three are for the eye; a keyboard or screen reader gets one.
-  [...mq.children].forEach((sp, i) => { if(Math.floor(i / (mq.children.length / 3)) !== 1){
+  // The repeats are for the eye; a keyboard or screen reader gets each word once.
+  const from = mq.children.length / 3;
+  [...mq.children].forEach((sp, i) => { if(i < from || i >= from + WORD_KEYS.length){
     sp.setAttribute("aria-hidden", "true"); sp.firstElementChild.tabIndex = -1; } });
   const step = t => {
     const dt = Math.min(64, t - last); last = t;
@@ -3023,9 +3005,6 @@ $("slim-add").onclick = () => $("addbtn").click();
 let qTimer = 0;
 $("q").oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(render, 120); };
 $("day").onchange=render;
-// Tapping a suggested word searches it. Clears the category chips first, for the
-// same reason the band does: "tango" under Concerts is two events, and a
-// suggestion that lands on an almost-empty page teaches the wrong lesson.
 // "No, I meant what I typed." Remembers that exact query, however empty.
 $("qfix")?.addEventListener("click", ev => {
   if(!ev.target.closest("button")) return;
@@ -3042,17 +3021,6 @@ $("qfix")?.addEventListener("click", ev => {
   render();
   $("tally").focus({preventScroll: true});
 });
-$("qtip")?.addEventListener("click", ev => {
-  const b = ev.target.closest("button"); if(!b) return;
-  active.clear(); syncCats();
-  $("q").value = b.textContent.trim();
-  render();              // which hides this line, taking the focused button
-  // Focus has to land somewhere: hiding the button sent a keyboard or
-  // screen-reader user back to the top of <body> with nothing announced. Not
-  // the search box — on a phone its keyboard would cover the results it just
-  // found — but the count, which is what they want to hear.
-  $("tally").focus({preventScroll: true});
-});
 $("when").onchange=()=>{
   // Open the calendar straight away, so "Pick a date…" is one step, not two.
   if($("when").value==="pick"){
@@ -3064,7 +3032,7 @@ $("when").onchange=()=>{
 $("tod").onchange=render; $("online").onchange=render; $("freeonly").onchange=render;
 // Reset returns to the page's opening state, which includes Nice — not to a
 // blank slate. Landing on all 109 communes is not what "reset" means here.
-$("reset").onclick=()=>{$("q").value="";$("tod").value="";$("when").value="30";$("day").value="";
+$("reset").onclick=()=>{$("q").value="";$("tod").value="";$("when").value="";$("day").value="";
   townSel.clear(); if(TOWNS.includes("Nice")) townSel.add("Nice"); syncTown();
   $("online").checked=false; $("freeonly").checked=false;
   audSel.clear(); syncAud();
@@ -3082,7 +3050,7 @@ $("reset").onclick=()=>{$("q").value="";$("tod").value="";$("when").value="30";$
   const q = new URLSearchParams(location.search).get("q");
   if(!q) return;
   $("q").value = q;
-  $("when").value = "";                 // any date, not the default 30 days
+  $("when").value = "";                 // any date
   townSel.clear(); syncTown();          // every commune, not just Nice
 })();
 render();
@@ -3316,7 +3284,7 @@ var map = null, mapOn = mapOn || false, me = null, meMarker = null, fitKey = "",
 // Keep what render() already put here: a plain `= []` runs AFTER the first draw
 // and would wipe it, which is exactly what left the map empty first try.
 var lastShown = lastShown || [];
-var rangeLabel = rangeLabel || "";        // "today", "in the next 30 days", set by render()
+var rangeLabel = rangeLabel || "";        // "today", "on any date", set by render()
 const DARKMQ = matchMedia("(prefers-color-scheme: dark)");
 
 function loadMapLibre(){
@@ -3420,7 +3388,7 @@ function drawDots(){
   }
 }
 
-// The day on a map card. The map can show 30 days of dots at once, so a time
+// The day on a map card. The map can show months of dots at once, so a time
 // alone ("19:45") does not say WHICH evening. Runs say how long they last.
 function popDay(e){
   const end = !hasDates(e) && e.end && e.end !== e.start ? e.end : null;
@@ -3537,7 +3505,7 @@ function buildVenues(){
 function renderVenues(){
   if(!VENUES) buildVenues();
   const qw = qUsed, q = qw.length;
-  const pick = e => (!active.size || tagsOf(e).some(t => active.has(t))) && (!$("freeonly").checked || e.free) && audOk(e);
+  const pick = e => inWords(e) && (!$("freeonly").checked || e.free) && audOk(e);
   const list = VENUES.filter(v => (q ? qw.every(t => hits(v.hay, t)) : !townSel.size || townSel.has(v.town)))
     .map(v => ({v, evs: v.events.filter(pick)})).filter(x => x.evs.length);
   list.sort((a,b) => vnSort === "az" ? a.v.sort.localeCompare(b.v.sort, "fr") : b.evs.length - a.evs.length || a.v.sort.localeCompare(b.v.sort, "fr"));
@@ -3592,10 +3560,6 @@ function showView(v){
   $("mapwrap").hidden = !mapOn;
   $("venues").hidden = v !== "venues";
   document.querySelector(".feed").hidden = mapOn || v === "venues";
-  // Every view, not only the way into Venues: the suggestion line's hide rule
-  // lives in render(), so re-rendering on the way in hid "Try tango…" above
-  // the venue grid but never brought it back on the Events tab — it stayed
-  // gone for the rest of the visit, until some unrelated filter fired.
   render();
   if(v === "runs") openRuns();
   keepPlace();
@@ -3678,16 +3642,17 @@ function keepPlace(){
     $("q").value = kept.q || "";
     if(has($("when"), kept.when)) $("when").value = kept.when;
     // A picked day that has gone by is no use: back to the opening range.
-    if(kept.when === "pick"){ if(kept.day >= TODAY) $("day").value = kept.day; else $("when").value = "30"; }
+    if(kept.when === "pick"){ if(kept.day >= TODAY) $("day").value = kept.day; else $("when").value = ""; }
     if(has($("tod"), kept.tod)) $("tod").value = kept.tod;
     $("freeonly").checked = !!kept.free; $("online").checked = !!kept.online;
     townSel.clear(); (kept.towns || []).forEach(t => { if(TOWNS.includes(t)) townSel.add(t); });
-    active.clear(); (kept.cats || []).forEach(c => { if(CATNAME[c]) active.add(c); });
+    active.clear(); (kept.cats || []).forEach(c => { if(WORDS[c]) active.add(c); });
     audSel.clear(); (kept.aud || []).forEach(a => { if(AUD[a]) audSel.add(a); });
     syncTown(); syncCats(); syncAud();
     if(kept.view === "venues" || kept.view === "map"){ vnOpen = kept.vn || null; showView(kept.view); }
     render();
     if(kept.y > 0){
+      drawRest();
       placeBack = true;                // the shared-link scroll below stands down
       try { history.scrollRestoration = "manual"; } catch(_) {}
       const back = () => scrollTo(0, kept.y);
@@ -4087,6 +4052,7 @@ if(typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestP
 if(HL_FP && FP_MAP.has(HL_FP) && !(SPLIT && SPLIT.matches)) openEvent(HL_FP, false);
 else syncPane();
 if(HL_FP && !placeBack){
+  drawRest();
   const hit=$("list").querySelector('.row[data-fp="'+CSS.escape(HL_FP)+'"]');
   if(hit) setTimeout(()=>hit.scrollIntoView({block:"center",behavior:"smooth"}),80);
 }

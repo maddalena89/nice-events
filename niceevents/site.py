@@ -37,6 +37,7 @@ from . import landing
 from . import price as pricing
 from . import quality, venues
 from .audience import AUDIENCES, audiences
+from .doing import WORDS, doing
 from .models import (DISPLAY_CATEGORIES, _title_key, canon_town, category_from_type, classify,
                      stage_or_concert,
                      out_of_area, names_a_town_elsewhere,
@@ -1908,72 +1909,6 @@ def _first_slot(e: dict, frm: str, to: str) -> Optional[str]:
     return None
 
 
-#: Words offered under the search box. FAMILIES, not a ranking: the three shown
-#: teach three different things the box can do — a word that is inside the
-#: listings, a kind of place, and whatever the month is full of. The first word
-#: in a family that clears the floor wins, so the line moves through the year on
-#: its own (noël in December, exposition and brocante in January, carnaval from
-#: late January, théâtre into spring) with nobody editing it.
-_SEARCH_TIP_FAMILIES = (
-    ("tango", "milonga", "swing"),
-    ("bibliothèque", "musée", "théâtre", "médiathèque", "galerie"),
-    ("noël", "carnaval", "brocante", "exposition", "atelier", "cinéma"),
-)
-_TIP_MIN_TOTAL = 20   # never offer a word that opens a thin page
-_TIP_MIN_SOON = 15    # ... or one whose events are all months away
-_TIP_SOON_DAYS = 30
-
-
-def _tip_fold(s: str) -> str:
-    """The page's own fold(), in Python. Must stay the same fields as hay()."""
-    s = "".join(c for c in unicodedata.normalize("NFD", s or "")
-                if unicodedata.category(c) != "Mn")
-    return re.sub(r"[^a-z0-9]+", " ", s.lower())
-
-
-def search_tips(events: list[dict], today: Optional[date] = None) -> list[str]:
-    """The example words under the search box, checked against the real feed.
-
-    Checked, not asserted. "yoga", "vin", "kizomba", "pilates" and "surf" all
-    read like fine suggestions and all return nothing; "noël" returns twenty in
-    December and none on 1 February. A word that misses the floor is left out
-    rather than shipped pointing at an empty page — a suggestion that opens
-    nothing is worse than no suggestion.
-    """
-    today = today or date.today()
-    iso = today.isoformat()
-    soon = (today + timedelta(days=_TIP_SOON_DAYS)).isoformat()
-    hay: list[tuple[str, str]] = []
-    for e in events:
-        if e.get("online") or (e.get("end") or e.get("start") or "") < iso:
-            continue
-        # `or [category]` only when `tags` is MISSING, not when it is an empty
-        # list: the page writes `e.tags || [e.category]`, which keeps an empty
-        # list empty, and the two must count the same thing.
-        tags = e["tags"] if e.get("tags") is not None else [e.get("category")]
-        hay.append((" " + " ".join(_tip_fold(x) for x in (
-            e.get("title"), e.get("town"), e.get("venue"), e.get("note"),
-            " ".join(DISPLAY_CATEGORIES.get(t, t or "") for t in tags))) + " ",
-            e.get("start") or ""))
-    out: list[str] = []
-    for family in _SEARCH_TIP_FAMILIES:
-        for word in family:
-            # Surrounded by spaces, so this count is a strict LOWER BOUND on
-            # what the page will return. The page matches an ordinary word on
-            # its start (" cinema" also finds "cinematographique") and a word
-            # that names a kind only whole-word; counting " word " is a subset
-            # of both, so a suggestion can only ever under-promise. Counting
-            # the prefix instead admitted "galerie" on 15 listings the page
-            # then showed as 22, and rejected words the page would have found.
-            w = " " + _tip_fold(word).strip() + " "
-            starts = [st for h, st in hay if w in h]
-            if (len(starts) >= _TIP_MIN_TOTAL
-                    and sum(1 for st in starts if st <= soon) >= _TIP_MIN_SOON):
-                out.append(word)
-                break
-    return out
-
-
 def _seed_feed(events: list[dict]) -> list[dict]:
     """The next week of listings, as real HTML in the page rather than a promise
     that JavaScript will fetch some.
@@ -2260,6 +2195,14 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # Last of all, so the duplicates are long settled and the site's own
     # "Also on …" is already on the end of the line it protects.
     descriptions = _clean_notes(events)
+    # The ten words the page is filtered by. Beside `tags`, never instead of it:
+    # the phone apps filter on `tags`. Left off when there are none, which is
+    # what the page expects and saves a few bytes on every blood donation.
+    for e in events:
+        words = doing(e.get("title"), e.get("note"), e.get("category"), e["tags"],
+                      e.get("venue"), e.get("time"))
+        if words:
+            e["do"] = words
     for e in events:                      # nothing private leaves the build
         for k in [k for k in e if k.startswith("_")]:
             del e[k]
@@ -2402,6 +2345,7 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         categories=DISPLAY_CATEGORIES,
         cat_json=json.dumps(DISPLAY_CATEGORIES, ensure_ascii=False),
         aud_json=json.dumps(AUDIENCES, ensure_ascii=False),
+        word_json=json.dumps(WORDS, ensure_ascii=False),
         weather_json=json.dumps(weather or {}),
         stats=stats,
         updated=updated,
@@ -2436,7 +2380,6 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         cat_links=cat_links,
         week_count=week_count,
         seed_feed=_seed_feed(events),
-        search_tips=search_tips(events),
         og_image=f"{base}/og.png" if base else "",
         cf_analytics_token=os.environ.get("CF_ANALYTICS_TOKEN", ""),
         poster_ai_url=poster_ai_url,
