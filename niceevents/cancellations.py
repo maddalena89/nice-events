@@ -75,6 +75,12 @@ CANCELLED: list[tuple] = [
     # next scrape. SAFE TO DELETE once both dates have passed.
     ("milonga de l amitie", "Nice", "2026-08-22", "Annulée"),
     ("jeudi c est permis", "Nice", "2026-08-27", "Annulée"),
+    # Vence town hall called off the 19:00 fireworks because of the wind, but kept
+    # the New Year's After party, so the note says so.
+    # https://vence.fr/feu-dartifice-du-2-01-annule-soiree-after-du-nouvel-an-maintenue/
+    # SAFE TO DELETE once the date has passed.
+    ("soiree feu d artifice", "Vence", "2027-01-02",
+     "Vent fort. La soirée After est maintenue place du Grand Jardin, 18h-21h"),
 ]
 
 
