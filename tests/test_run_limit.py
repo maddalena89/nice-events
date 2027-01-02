@@ -15,7 +15,7 @@ from niceevents import db, details, geocode as g, run
 def _no_waiting(monkeypatch, answer=(43.70, 7.27)):
     asked = []
     monkeypatch.setattr(g, "PAUSE", 0)
-    monkeypatch.setattr(g, "_ask", lambda client, q: asked.append(q) or answer)
+    monkeypatch.setattr(g, "_ask", lambda client, q, *where: asked.append(q) or answer)
     return asked
 
 

@@ -32,7 +32,7 @@ from .cancellations import mark_cancelled
 from . import describe, lead
 from .suppress import drop_suppressed
 from .noise import drop_noise
-from . import details, geocode
+from . import details, geocode, placed
 from . import landing
 from . import price as pricing
 from . import quality, venues
@@ -1525,23 +1525,51 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
 
 
+def _set_streets(events: list[dict], streets: dict[str, str]) -> None:
+    """Give every event `_street`, the address its venue is placed by.
+
+    One venue has one door, so the listings of a venue agree on it first: the
+    numbered address most of them carry, else what its sources said of the venue
+    (db.venue_streets), else what is known of it here. An address with no number
+    stays with the listing that gave it: "Domaine skiable" is the plateau de
+    Chastellarès in one and the route de Nabinas in the next."""
+    votes: dict[str, dict[str, int]] = {}
+    for e in events:
+        k = venues.street_key(e.get("venue"), e.get("town"))
+        if k and geocode.has_number(e.get("address")):
+            v = votes.setdefault(k, {})
+            v[e["address"]] = v.get(e["address"], 0) + 1
+    for e in events:
+        venue, town = e.get("venue"), e.get("town")
+        k = venues.street_key(venue, town)
+        said = streets.get(k) if k else None
+        door = max(votes[k], key=votes[k].get) if k in votes else None
+        # A venue that is nothing but an address: "2139 route de Grasse".
+        alone = venue if not k and geocode.has_number(venue) else None
+        e["_street"] = (door or (said if geocode.has_number(said) else None) or alone
+                        or e.get("address") or said or geocode.known_street(venue, town))
+
+
 def wanted_addresses(conn: sqlite3.Connection, places: dict) -> list[tuple[str, str]]:
-    """(street address, town) of every upcoming listing whose venue the map
-    could not place by name. Read the way build() reads them, so a street that
-    only the event's own page gives (details.py) is here too, and not only the
-    ones written into the venue field. For the nightly lookup (run.py)."""
+    """(street address, town) of every upcoming listing the map should place by
+    its street. Read the way build() reads them, so a street that only the
+    event's own page gives (details.py) is here too, and not only the ones
+    written into the venue field. For the nightly lookup (run.py)."""
     pages = details.load(conn)
     dicts = [_row_to_dict(r) for r in db.upcoming(conn)]
     details.apply(dicts, pages)
     venues.canonicalise(dicts)
+    _set_streets(dicts, db.venue_streets(conn))
     out: dict[tuple[str, str], None] = {}
     for e in dicts:
-        town = e.get("town")
-        address = e.get("address") or geocode.known_street(e.get("venue"), town)
-        if not address or not town or town == "Online":
+        town, address = e.get("town"), e["_street"]
+        if not address or not town or town == "Online" or placed.point(e.get("venue"), town):
             continue
+        # A door is asked for even when the name has a point: the door is the
+        # surer of the two. A street with no number only when nothing else has.
         named = [v for v in (e.get("_venue_raw"), e.get("venue")) if v]
-        if any((places.get(geocode._key(v, town)) or {}).get("lat") is not None for v in named):
+        if not geocode.has_number(address) and any(
+                (places.get(geocode._key(v, town)) or {}).get("lat") is not None for v in named):
             continue
         out[(address, town)] = None
     return list(out)
@@ -2205,17 +2233,14 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
     # the database (geocode.py); an event whose venue cannot be placed falls back
     # to the town centre and is marked approximate, so the map can say so.
     places = geocode.load(conn)
+    _set_streets(events, db.venue_streets(conn))
     for e in events:
-        # The cache is keyed on the spelling each venue ARRIVED with, so that is
-        # tried first; the tidied name second, for venues placed after today.
-        raw_venue = e.pop("_venue_raw", None)
-        pt = geocode.point_for(raw_venue or e.get("venue"), e.get("town"), places)
+        # The cache is keyed on the spelling each venue ARRIVED with, so both
+        # that and the tidied name are tried; point_for() says what wins.
+        raw_venue, street = e.pop("_venue_raw", None), e.pop("_street", None)
+        pt = geocode.point_for(e.get("venue"), e.get("town"), places, address=street)
         if (not pt or pt.get("approx")) and raw_venue and raw_venue != e.get("venue"):
-            pt = geocode.point_for(e.get("venue"), e.get("town"), places) or pt
-        # A name the map has never heard of, at an address it knows.
-        street = e.get("address") or geocode.known_street(e.get("venue"), e.get("town"))
-        if (not pt or pt.get("approx")) and street:
-            pt = geocode.point_for(None, e.get("town"), places, address=street) or pt
+            pt = geocode.point_for(raw_venue, e.get("town"), places) or pt
         if pt:
             e["lat"], e["lon"] = pt["lat"], pt["lon"]
             if pt.get("approx"):

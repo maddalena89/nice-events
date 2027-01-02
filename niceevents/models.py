@@ -872,6 +872,10 @@ class Event:
     #: event page shows. Neither is cleaned here: describe.py does that at
     #: build time, so a better rule reaches every row already stored.
     description: Optional[str] = None
+    #: The venue's street address, when the source states one apart from its name.
+    #: Not stored with the event: it says where the VENUE is, so db.py keeps it
+    #: once per venue, for the map.
+    address: Optional[str] = None
     fingerprint: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
