@@ -210,6 +210,25 @@ def _address_case(addr: str) -> str:
     return _STREET_CASE.sub(lambda m: m.group(1).lower(), a, count=1)
 
 
+def street(text: Optional[str]) -> Optional[str]:
+    """The street in an address as a source writes it: "Place Émile Begnis - 49
+    avenue de la Marne, 06100 Nice, France" -> "49 avenue de la Marne". None when
+    there is no street in it ("Nice", "Le Clôt"), because a town or a name sent
+    to the address base comes back as somebody else's door."""
+    t = re.sub(r"\s+", " ", str(text or "")).replace("’", "'").strip(" ,·-")
+    t = _POSTCODE.sub("", t).strip(" ,·-")
+    m = _NUMBERED.search(t) or _STREET_CASE.search(t)
+    if not m:
+        return None
+    return _address_case(t[m.start():]) or None
+
+
+def street_key(name: Optional[str], town: Optional[str]) -> Optional[str]:
+    """The key of `venue_streets`, or None for a name that is no venue."""
+    k = key(name or "", town)
+    return f"{k}|{slugify(town or '')}" if k and not _NOT_A_PLACE.match(_fold(name)) else None
+
+
 def _flip_parenthesis(v: str) -> str:
     """theatres.nice.fr files its halls for an index: "Lino Ventura (Théâtre)",
     "Eau Vive (Théâtre de l')", "Entre-Pont (L')". Turn them the right way round."""

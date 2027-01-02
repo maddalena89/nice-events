@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS places (
     seen_on   TEXT NOT NULL           -- when it was last looked up
 );
 
+-- The street each venue is in, as the sources state it. The map places a venue
+-- by its door first, so a venue nobody has seen before is placed the night it
+-- arrives, without anyone adding it to a list.
+CREATE TABLE IF NOT EXISTS venue_streets (
+    key     TEXT PRIMARY KEY,         -- venues.key()|town
+    venue   TEXT NOT NULL,
+    town    TEXT NOT NULL,
+    street  TEXT NOT NULL,
+    source  TEXT NOT NULL,
+    seen_on TEXT NOT NULL
+);
+
 -- What an event's own page said about its start times (niceevents/details.py).
 -- Read once per page and kept here so a night only reads the new ones.
 CREATE TABLE IF NOT EXISTS event_details (
@@ -224,12 +236,37 @@ def _shows(ev: Event) -> Optional[str]:
     return json.dumps(ev.showtimes, sort_keys=True) if ev.showtimes else None
 
 
+def remember_street(conn: sqlite3.Connection, ev: Event) -> None:
+    """Keep the street a source gave for this venue. The city's own listing is
+    the one to believe about its own halls, so another source never replaces it."""
+    from . import venues
+    if not (ev.venue and ev.address and ev.town) or ev.online:
+        return
+    name, _ = venues.clean(ev.venue, ev.town)
+    street = venues.street(ev.address)
+    k = venues.street_key(name, ev.town)
+    if not k or not street:
+        return
+    conn.execute(
+        "INSERT INTO venue_streets (key, venue, town, street, source, seen_on) VALUES (?,?,?,?,?,?) "
+        "ON CONFLICT(key) DO UPDATE SET venue=excluded.venue, street=excluded.street, "
+        "source=excluded.source, seen_on=excluded.seen_on "
+        "WHERE venue_streets.source <> 'nice_fr' OR excluded.source = 'nice_fr'",
+        (k, name, ev.town, street, ev.source, datetime.utcnow().date().isoformat()))
+
+
+def venue_streets(conn: sqlite3.Connection) -> dict[str, str]:
+    """{venues.street_key(): street}."""
+    return {r["key"]: r["street"] for r in conn.execute("SELECT key, street FROM venue_streets")}
+
+
 def upsert(conn: sqlite3.Connection, events: Iterable[Event]) -> tuple[int, int]:
     """Insert or merge. Returns (added, merged)."""
     now = datetime.utcnow().isoformat(timespec="seconds")
     added = merged = 0
 
     for ev in events:
+        remember_street(conn, ev)
         row = conn.execute(
             "SELECT * FROM events WHERE fingerprint = ?", (ev.fingerprint,)
         ).fetchone()

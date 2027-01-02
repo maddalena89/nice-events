@@ -33,7 +33,7 @@ SITEMAP_XML = """<?xml version="1.0"?>
 
 def _scraper(live=None, pages=None):
     s = NiceFr.__new__(NiceFr)
-    s._places, s._types, s._pages = {}, {}, dict(pages or {})
+    s._places, s._streets, s._types, s._pages = {}, {}, {}, dict(pages or {})
     s._live = live
     return s
 

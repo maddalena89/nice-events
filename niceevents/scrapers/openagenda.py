@@ -317,6 +317,7 @@ class OpenAgenda(HttpScraper):
             time=_iso_time(rec.get("firstdate_begin")),
             town=town,
             venue=venue,
+            address=_text(rec.get("location_address")) or None,
             category=cat,
             url=_text(rec.get("canonicalurl")) or None,
             note=" · ".join(note_bits)[:400] or None,

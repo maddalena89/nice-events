@@ -129,6 +129,7 @@ class NiceFr(HttpScraper):
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
         self._places: dict[int, str] = {}
+        self._streets: dict[int, str] = {}     # place id -> its street address
         self._types: dict[int, str] = {}
         self._pages: dict[int, Optional[str]] = {}
         #: Slugs whose /agenda/ page the front end actually serves. None until
@@ -156,7 +157,16 @@ class NiceFr(HttpScraper):
                 j = r.json()
                 name = _clean(j.get("title", {}).get("rendered"))
                 acf = j.get("acf") or {}
-                addr = _clean(acf.get("address") or "")
+                addr = acf.get("address") or ""
+                if isinstance(addr, dict):
+                    # {"street_address": "49 avenue de la Marne", "postal_code": …,
+                    # "city": …}. Read as text it raised, the except below
+                    # swallowed it, and every address the city gave was lost.
+                    street = _clean(addr.get("street_address"))
+                    if street:
+                        self._streets[pid] = street
+                    addr = ""
+                addr = _clean(addr)
                 if addr:
                     name = f"{name} · {addr}" if name else addr
             except Exception:
@@ -363,6 +373,7 @@ class NiceFr(HttpScraper):
                 time=t,
                 town="Nice",
                 venue=venue,
+                address=self._streets.get(acf.get("place")),
                 category=cat,
                 url=self._url_for(item, acf, slot),
                 note=" · ".join(bits)[:400] or None,

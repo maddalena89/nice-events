@@ -142,3 +142,121 @@ def test_one_place_one_pin():
     assert site._share_points(events) == 2
     assert [e.get("lat") for e in events] == [43.7075, 43.7075, 43.7075, 43.7009]
     assert "approx" not in events[1] and events[3]["approx"] is True
+
+
+# ------------------------------------- the right place, not just a place (2 Jan 2027)
+
+NICE = (43.700936, 7.268391)
+
+
+class _Map(_Client):
+    def get(self, url, params=None):
+        self.asked.append((url, params))
+        r = _Reply([])
+        r.json = lambda: self.feats
+        return r
+
+
+def _found(lat, lon, name, city):
+    return {"lat": str(lat), "lon": str(lon), "name": name,
+            "display_name": f"{name}, {city}, Alpes-Maritimes, France", "address": {"city": city}}
+
+
+def test_a_name_found_in_another_town_is_refused():
+    # Le Bouff'Scène, 2 rue Caissotti in Nice, was pinned on Cap-d'Ail.
+    c = _Map([_found(43.727077, 7.411798, "Bouff'Scène", "Cap-d'Ail")])
+    assert g._ask(c, "q", "Le Bouff'Scène", "Nice", NICE) is None
+    c = _Map([_found(43.679647, 7.333399, "Fleur de Vie", "Saint-Jean-Cap-Ferrat")])
+    assert g._ask(c, "q", "Fleur de Vie", "Nice", NICE) is None
+
+
+def test_the_next_answer_is_taken_when_the_first_is_another_place():
+    c = _Map([_found(43.699542, 7.288424, "Bibliothèque du Port", "Nice"),
+              _found(43.725407, 7.270745, "Bibliothèque de Cimiez", "Nice")])
+    assert g._ask(c, "q", "Bibliothèque de Cimiez", "Nice", NICE) == (43.725407, 7.270745)
+
+
+def test_a_place_just_over_the_town_line_is_believed():
+    c = _Map([_found(43.62, 7.10, "Amadeus", "Antibes")])
+    assert g._ask(c, "q", "Amadeus", "Biot", (43.627, 7.099)) == (43.62, 7.10)
+
+
+def test_the_door_wins_over_the_name():
+    cache = {g._key("Le Club", "Nice"): {"lat": 43.696422, "lon": 7.264693},
+             g.address_key("18 boulevard Carabacel", "Nice"): {"lat": 43.7037, "lon": 7.2756},
+             g.address_key("boulevard Carabacel", "Nice"): {"lat": 43.7040, "lon": 7.2760}}
+    assert g.point_for("Le Club", "Nice", cache, address="18 boulevard Carabacel")["lat"] == 43.7037
+    assert g.point_for("Le Club", "Nice", cache, address="boulevard Carabacel")["lat"] == 43.696422
+
+
+def test_an_old_point_far_from_its_town_is_not_used():
+    cache = {g._key("École Jean-Moulin", "Nice"): {"lat": 43.940541, "lon": 7.514197},
+             g._key("", "Nice"): {"lat": NICE[0], "lon": NICE[1]}}
+    assert g.point_for("École Jean-Moulin", "Nice", cache)["approx"] is True
+
+
+def test_oceanice_is_at_the_port():
+    for name in ("OcéaNice Centre de Congrès", "OCEANICE", "Palais des Congrès OCEANICE"):
+        pt = g.point_for(name, "Nice", {})
+        assert pt == {"lat": 43.69349, "lon": 7.284365}
+
+
+def test_every_checked_point_is_in_its_own_corner_of_the_map():
+    from niceevents import placed
+    assert placed.POINTS and all(g._in_box(*p) for p in placed.POINTS.values())
+
+
+def test_a_street_is_read_out_of_an_address():
+    from niceevents.venues import street
+    assert street("Place Émile Begnis - 49 avenue de la Marne 06100 Nice") == "49 avenue de la Marne"
+    assert street("10 Bd Comte de Falicon, 06100 Nice, France") == "10 boulevard Comte de Falicon"
+    assert street("Nice") is None and street("Le Clôt, 06420 Valdeblore") is None and street(None) is None
+
+
+def _venue_event(venue, address, source, title="Soirée"):
+    from datetime import date, timedelta
+    from niceevents.models import Event
+    return Event(title=title, start=date.today() + timedelta(days=5), town="Nice",
+                 venue=venue, address=address, source=source)
+
+
+def test_a_new_venue_is_placed_by_the_street_its_source_gives(tmp_path):
+    """Nobody adds it to a list: the source states a street, the nightly run
+    asks the address base for it, and the venue has its pin."""
+    from niceevents import db, site
+    path = str(tmp_path / "e.db")
+    with db.connect(path) as conn:
+        db.upsert(conn, [_venue_event("Salle Toute Neuve", "12 rue Barla, 06300 Nice", "nice_fr"),
+                         _venue_event("Salle Toute Neuve", None, "meetup", "Autre soirée")])
+        cache = g.load(conn)
+        assert site.wanted_addresses(conn, cache) == [("12 rue Barla", "Nice")]
+        cache[g.address_key("12 rue Barla", "Nice")] = {
+            "lat": 43.7017, "lon": 7.2834, "venue": "12 rue Barla", "town": "Nice", "found_on": "2027-01-02"}
+        g.save(cache, conn)
+        events = [{"venue": "Salle Toute Neuve", "town": "Nice"}]
+        site._set_streets(events, db.venue_streets(conn))
+        assert g.point_for("Salle Toute Neuve", "Nice", g.load(conn), events[0]["_street"]) \
+            == {"lat": 43.7017, "lon": 7.2834}
+
+
+def test_the_city_is_believed_about_its_own_halls(tmp_path):
+    from niceevents import db
+    with db.connect(str(tmp_path / "e.db")) as conn:
+        db.upsert(conn, [_venue_event("Salle Neuve", "12 rue Barla", "nice_fr", "Un"),
+                         _venue_event("Salle Neuve", "99 rue de France", "openagenda", "Deux")])
+        assert list(db.venue_streets(conn).values()) == ["12 rue Barla"]
+
+
+def test_nice_fr_gives_the_street_of_its_places():
+    from niceevents.scrapers.nice_fr import NiceFr
+
+    class _R:
+        def json(self):
+            return {"title": {"rendered": "Salle Grappelli"},
+                    "acf": {"address": {"street_address": "Place Émile Begnis - 49 avenue de la Marne",
+                                        "postal_code": "06100", "city": "Nice"}}}
+    s = NiceFr.__new__(NiceFr)
+    s._places, s._streets = {}, {}
+    s.get = lambda url, **kw: _R()
+    assert s._place(7) == "Salle Grappelli"
+    assert s._streets[7] == "Place Émile Begnis - 49 avenue de la Marne"

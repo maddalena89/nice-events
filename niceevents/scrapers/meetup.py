@@ -359,6 +359,7 @@ class Meetup(BrowserScraper):
             time=parse_time(str(when)),
             town=town,
             venue=venue,
+            address=(str(venue_obj.get("address") or "") or None) if isinstance(venue_obj, dict) else None,
             category=classify(title, gname, desc),
             url=url,
             note=" · ".join(bits)[:400] or None,
