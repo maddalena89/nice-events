@@ -1525,6 +1525,50 @@ def _row_to_dict(r: sqlite3.Row) -> dict:
     return {k: v for k, v in d.items() if v not in (None, "", 0) or k in ("start", "title", "town")}
 
 
+def wanted_addresses(conn: sqlite3.Connection, places: dict) -> list[tuple[str, str]]:
+    """(street address, town) of every upcoming listing whose venue the map
+    could not place by name. Read the way build() reads them, so a street that
+    only the event's own page gives (details.py) is here too, and not only the
+    ones written into the venue field. For the nightly lookup (run.py)."""
+    pages = details.load(conn)
+    dicts = [_row_to_dict(r) for r in db.upcoming(conn)]
+    details.apply(dicts, pages)
+    venues.canonicalise(dicts)
+    out: dict[tuple[str, str], None] = {}
+    for e in dicts:
+        town = e.get("town")
+        address = e.get("address") or geocode.known_street(e.get("venue"), town)
+        if not address or not town or town == "Online":
+            continue
+        named = [v for v in (e.get("_venue_raw"), e.get("venue")) if v]
+        if any((places.get(geocode._key(v, town)) or {}).get("lat") is not None for v in named):
+            continue
+        out[(address, town)] = None
+    return list(out)
+
+
+def _share_points(events: list[dict]) -> int:
+    """One place, one pin. Listings of the same venue (venues.py gives them one
+    name) arrive from several sources, and only some carry the street: La Zonmé
+    had four listings with its address and forty-five without, which sat on the
+    middle of Nice. Whatever placed one of them places the rest. Returns how
+    many were moved off their town's centre."""
+    found: dict[tuple[str, str], tuple[float, float]] = {}
+    for e in events:
+        if e.get("venue") and e.get("lat") is not None and not e.get("approx"):
+            found.setdefault((venues.key(e["venue"], e.get("town")), e.get("town") or ""),
+                             (e["lat"], e["lon"]))
+    moved = 0
+    for e in events:
+        if e.get("venue") and (e.get("lat") is None or e.get("approx")):
+            pt = found.get((venues.key(e["venue"], e.get("town")), e.get("town") or ""))
+            if pt:
+                e["lat"], e["lon"] = pt
+                e.pop("approx", None)
+                moved += 1
+    return moved
+
+
 def _clean_notes(events: list[dict]) -> dict[str, str]:
     """Give every event its two descriptions, as the last thing before publishing.
 
@@ -2168,10 +2212,15 @@ def build(conn: sqlite3.Connection, out_dir: str = "dist",
         pt = geocode.point_for(raw_venue or e.get("venue"), e.get("town"), places)
         if (not pt or pt.get("approx")) and raw_venue and raw_venue != e.get("venue"):
             pt = geocode.point_for(e.get("venue"), e.get("town"), places) or pt
+        # A name the map has never heard of, at an address it knows.
+        street = e.get("address") or geocode.known_street(e.get("venue"), e.get("town"))
+        if (not pt or pt.get("approx")) and street:
+            pt = geocode.point_for(None, e.get("town"), places, address=street) or pt
         if pt:
             e["lat"], e["lon"] = pt["lat"], pt["lon"]
             if pt.get("approx"):
                 e["approx"] = True
+    _share_points(events)
 
     _mark_weekly(events)                  # a weekly series is not an every-day one
     events = _group_stage_runs(events)    # a play on several nights: one entry

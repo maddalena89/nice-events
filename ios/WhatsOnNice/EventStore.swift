@@ -3,6 +3,8 @@ import SwiftUI
 enum DateFilter: Hashable {
     case today, tomorrow, weekend, next30, any
     case day(String)
+    /// A day picked on the calendar: everything from then on, not that day alone.
+    case from(String)
 
     static let chips: [DateFilter] = [.today, .tomorrow, .weekend, .next30, .any]
 
@@ -14,6 +16,7 @@ enum DateFilter: Hashable {
         case .next30: "30 days"
         case .any: "Any date"
         case .day(let d): Day.label(d)
+        case .from(let d): "From \(Day.label(d))"
         }
     }
 
@@ -26,6 +29,7 @@ enum DateFilter: Hashable {
         case .next30: return t...Day.offset(30)
         case .any: return t...String("9999-12-31")
         case .day(let d): return d...d
+        case .from(let d): return d...String("9999-12-31")
         }
     }
 }
@@ -37,8 +41,12 @@ extension Set where Element == DateFilter {
     /// to the next 30 days.
     mutating func toggle(_ f: DateFilter) {
         if f == .next30 || f == .any { self = [f]; return }
+        // "From 5 Jan" holds every later day, so it stands alone too; its own
+        // cross takes it off.
+        if case .from = f { self = contains(f) ? [.next30] : [f]; return }
         if remove(f) == nil {
             subtract([.next30, .any])
+            if let d = from { remove(.from(d)) }
             insert(f)
         }
         if isEmpty { self = [.next30] }
@@ -53,6 +61,12 @@ extension Set where Element == DateFilter {
             formUnion(newValue.map(DateFilter.day))
             if isEmpty { self = [.next30] }
         }
+    }
+
+    /// The day picked on the calendar, if one is.
+    var from: String? {
+        for f in self { if case .from(let d) = f { return d } }
+        return nil
     }
 
     /// The stretches of days they cover, soonest first.
@@ -151,8 +165,14 @@ final class EventStore {
     var showWelcome = false
 
     // Navigation, so any screen can send you back to the list.
-    enum Tab: Hashable { case feed, map, venues, saved, more }
+    enum Tab: Hashable { case feed, map, ongoing, saved, more }
     var tab: Tab = .feed
+    /// The Places tab is the map and the venue list, one or the other.
+    enum PlacesMode: Hashable { case map, list }
+    var placesMode: PlacesMode = .map
+    /// The map's own dates. It opens on today at every launch, whatever the
+    /// list is set to: thirty days of pins is a wall, today's is an evening.
+    var mapDates: Set<DateFilter> = [.today]
     var feedPath: [Event] = []
     /// Bumped to ask every open sheet to close.
     private(set) var closeSheets = 0 { didSet { showWeekend = false } }
@@ -222,7 +242,8 @@ final class EventStore {
         if let v = venueIndex.venue(id: id), !towns.isEmpty { towns = [v.town] }
         openVenue = id
         closeSheets += 1
-        tab = .venues
+        placesMode = .list
+        tab = .map
     }
 
     /// A tap on a widget. Widgets always show the home town, so the list does too.
@@ -230,6 +251,7 @@ final class EventStore {
         switch link {
         case .event(let slug): open(slug: slug)
         case .saved: closeSheets += 1; tab = .saved
+        case .map: closeSheets += 1; mapDates = [.today]; placesMode = .map; tab = .map
         case .category(let key): towns = HomeTown.selection; showCategory(key)
         case .today, .tomorrow, .weekend:
             resetFilters()
@@ -311,6 +333,7 @@ final class EventStore {
             guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             if apply(data) {
                 try? data.write(to: Self.cacheFile, options: .atomic)
+                await Descriptions.shared.forget()
                 await WidgetBridge.publish(feed: data)
                 loadError = nil
                 await Notifications.planWeekend(from: events)
@@ -411,33 +434,45 @@ final class EventStore {
         return HomeTown.matches(e, towns)
     }
 
-    private var windows: [DateWindow] { isSearching ? [DateWindow(range: DateFilter.any.range)] : dateFilters.windows }
+    private func windows(_ dates: Set<DateFilter>) -> [DateWindow] {
+        isSearching ? [DateWindow(range: DateFilter.any.range)] : dates.windows
+    }
 
     /// Exactly one day is showing, so a time says more than a date.
-    var isOneDay: Bool {
-        let w = windows
+    var isOneDay: Bool { isOneDay(dateFilters) }
+    func isOneDay(_ dates: Set<DateFilter>) -> Bool {
+        let w = windows(dates)
         return w.allSatisfy { $0.range == w[0].range && $0.range.lowerBound == $0.range.upperBound }
     }
 
     /// The day an event is shown under with the dates chosen now.
-    func day(of e: Event) -> String {
-        let w = windows
+    func day(of e: Event) -> String { day(of: e, in: dateFilters) }
+    func day(of e: Event, in dates: Set<DateFilter>) -> String {
+        let w = windows(dates)
         return w.lazy.compactMap { $0.day(of: e) }.first ?? e.next(from: w[0].range.lowerBound).day
     }
 
-    /// A long run normally sits under "Running now"; one with a showing this
-    /// evening is listed by its time when Today is on.
-    private func hasShowTonight(_ e: Event) -> Bool {
-        e.isLongRun && !isSearching && dateFilters.contains(.today) && e.hasShowTonight
-    }
-
     /// One-off and short events, grouped under the day they appear on.
-    var sections: [DaySection] {
-        let w = windows
+    ///
+    /// A long run (an exhibition, a play on for weeks, a season) is on every
+    /// day, and listing it on each one buries what is only on that day. It is
+    /// listed twice: the day it opens and the day it closes, which the row
+    /// marks in red. In between it lives on the Ongoing tab.
+    var sections: [DaySection] { sections(for: dateFilters) }
+
+    func sections(for dates: Set<DateFilter>) -> [DaySection] {
+        let w = windows(dates), t = Day.today
         var byDay: [String: [Event]] = [:]
         for e in events where matches(e) {
-            if hasShowTonight(e) { byDay[Day.today, default: []].append(e); continue }
-            guard !e.isLongRun, let day = w.lazy.compactMap({ $0.day(of: e) }).first else { continue }
+            if e.isLongRun {
+                // A search lists every run that matches under "Ongoing".
+                if isSearching { continue }
+                for d in Set([e.start, e.lastDay]) where d >= t && w.contains(where: { $0.range.contains(d) }) {
+                    byDay[d, default: []].append(e)
+                }
+                continue
+            }
+            guard let day = w.lazy.compactMap({ $0.day(of: e) }).first else { continue }
             byDay[day, default: []].append(e)
         }
         return byDay.keys.sorted().map { day in
@@ -452,19 +487,69 @@ final class EventStore {
         e.next(from: day).time
     }
 
-    /// Exhibitions, seasons and anything else on for 5+ days.
-    var runningNow: [Event] {
-        let w = windows
+    /// Exhibitions, seasons and anything else on for 5+ days, on at some point
+    /// in the dates chosen. For the map, a search, and a day with nothing else.
+    var runningNow: [Event] { running(for: dateFilters) }
+
+    func running(for dates: Set<DateFilter>) -> [Event] {
+        let w = windows(dates)
         return events.filter { e in
-            e.isLongRun && !hasShowTonight(e) && matches(e) && w.contains {
+            e.isLongRun && matches(e) && w.contains {
                 e.start <= $0.range.upperBound && e.lastDay >= $0.range.lowerBound
             }
         }
         .sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
     }
 
+    /// What the map shows: the day's own events first, then what is running,
+    /// each once.
+    var mapEvents: [Event] {
+        var seen = Set<String>()
+        return (sections(for: mapDates).flatMap(\.events) + running(for: mapDates))
+            .filter { $0.hasPlace && seen.insert($0.id).inserted }
+    }
+
+    // MARK: ongoing
+
+    struct RunGroup: Identifiable {
+        let id: String
+        let title: String
+        let events: [Event]
+    }
+
+    /// The Ongoing tab: what is on today and was on yesterday, by kind, the
+    /// ones closing soonest first. Towns apply; dates and categories do not,
+    /// because the page is the answer to "what is running".
+    var ongoing: [RunGroup] {
+        let t = Day.today
+        let runs = events.filter { $0.isLongRun && $0.lastDay >= t && HomeTown.matches($0, towns) }
+        let on = runs.filter { $0.start <= t }.sorted { ($0.lastDay, $0.title) < ($1.lastDay, $1.title) }
+        var byKind: [String: [Event]] = [:]
+        for e in on { byKind[e.tags.first ?? "autre", default: []].append(e) }
+        var out = Category.all.compactMap { c in
+            byKind[c.key].map { RunGroup(id: c.key, title: c.name, events: $0) }
+        }
+        // Single screenings, not a run, but the cinémathèque's week is a
+        // programme people follow like one.
+        let week = Day.offset(7)
+        for v in venueIndex.venues where v.search.contains("cinematheque") {
+            guard let first = v.events.first, HomeTown.matches(first, towns) else { continue }
+            let films = v.events.filter { $0.lastDay >= t && $0.start <= week }
+            if !films.isEmpty { out.append(RunGroup(id: "cine|" + v.id, title: "\(v.name), this week", events: films)) }
+        }
+        let soon = runs.filter { $0.start > t && $0.start <= Day.offset(14) }
+            .sorted { ($0.start, $0.title) < ($1.start, $1.title) }
+        if !soon.isEmpty { out.append(RunGroup(id: "soon", title: "Opening soon", events: soon)) }
+        return out
+    }
+
+    var ongoingCount: Int { ongoing.filter { $0.id != "soon" && !$0.id.hasPrefix("cine|") }.reduce(0) { $0 + $1.events.count } }
+
     /// Everything on the list in the order it is shown, for swiping through.
-    var listed: [Event] { sections.flatMap(\.events) + runningNow }
+    var listed: [Event] {
+        var seen = Set<String>()
+        return (sections.flatMap(\.events) + runningNow).filter { seen.insert($0.id).inserted }
+    }
 
     /// The rest of the programme where this one is on.
     func programme(of e: Event) -> [Event] { e.venueKey.flatMap { venueIndex.venue(id: $0)?.events } ?? [] }

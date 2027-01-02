@@ -32,6 +32,16 @@ CACHE = Path("data/places.json")      # only for the one-off import of an old fi
 URL = "https://nominatim.openstreetmap.org/search"
 UA = "whatsonnice.com event map (hello@whatsonnice.com)"
 PAUSE = 1.1                      # Nominatim's rule: one request a second, at most
+#: Street addresses go to the French national address base (Base Adresse
+#: Nationale, served by the Géoplateforme): open data, no key, and it says which
+#: commune it found. OpenStreetMap asked for "7 bis rue des Combattants en
+#: Afrique du Nord, Nice" answers with the street of that name in
+#: Tourrette-Levens, ten kilometres north, and does not know the quai Amiral
+#: Infernet at all. Only the street and the town are sent.
+BAN = "https://data.geopf.fr/geocodage/search"
+BAN_PAUSE = 0.25                 # its limit is 50 a second; this is a courtesy
+BAN_SCORE = 0.5                  # below this the answer is a guess at the words
+NEAR_KM = 6.0                    # a hamlet's address is filed under its commune
 RETRY_DAYS = 60
 
 #: The 06 and Monaco, generously. Anything outside is the wrong "Nice" — there is
@@ -159,6 +169,117 @@ def _ask(client: httpx.Client, q: str) -> Optional[tuple[float, float]]:
     return (lat, lon) if _in_box(lat, lon) else None
 
 
+#: Rooms and halls that no listing gives a street for, and that no map knows by
+#: the name the listing uses: the auditorium is inside the conservatoire, the
+#: foyer inside the opera. Folded venue name -> street, looked up like any other
+#: address. Only streets that are certain belong here; a guess puts thirty
+#: concerts on the wrong pavement.
+KNOWN_STREETS = {
+    ("auditorium joseph kosma", "nice"): "127 avenue de Brancolar",
+    ("foyer montserrat caballe", "nice"): "4 rue Saint-François de Paule",
+    ("musee national marc chagall", "nice"): "36 avenue Docteur Ménard",
+}
+
+
+def known_street(venue: Optional[str], town: Optional[str]) -> Optional[str]:
+    v, t = _fold(venue or ""), _fold(town or "")
+    for (name, where), street in KNOWN_STREETS.items():
+        if where == t and v.startswith(name):
+            return street
+    return None
+
+
+def address_key(address: str, town: str) -> str:
+    """The cache key of a street address. Apart from venue names: "Place
+    Garibaldi" the address and a venue that is called that are not one entry."""
+    return "addr " + _key(address, town)
+
+
+def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    import math
+    dx = (a[1] - b[1]) * 111.32 * math.cos(math.radians((a[0] + b[0]) / 2))
+    return math.hypot((a[0] - b[0]) * 110.57, dx)
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFD", s or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def _ask_address(client: httpx.Client, address: str, town: str,
+                 centre: Optional[tuple[float, float]] = None) -> Optional[tuple[float, float]]:
+    """Where a street address is, or None. An answer in another commune is
+    refused unless it is close to the town's own centre (Auron's streets are
+    filed under Saint-Étienne-de-Tinée): the same street name exists in a dozen
+    villages, and a pin in the wrong one is worse than a pin on the town."""
+    if _fold(town) == "monaco":                     # not in the French base
+        hit = _ask(client, f"{address}, Monaco")
+        return hit if hit and (centre is None or _km(hit, centre) <= NEAR_KM) else None
+    r = client.get(BAN, params={"q": f"{address} {town}", "limit": 1})
+    if r.status_code != 200:
+        log.warning("geocode: address HTTP %s for %r", r.status_code, address)
+        return None
+    feats = r.json().get("features") or []
+    if not feats:
+        return None
+    p = feats[0].get("properties") or {}
+    lon, lat = feats[0]["geometry"]["coordinates"][:2]
+    hit = (float(lat), float(lon))
+    if p.get("type") == "municipality":             # it only recognised the town
+        return None
+    if float(p.get("score") or 0) < BAN_SCORE or not _in_box(*hit):
+        return None
+    same_town = _fold(p.get("city") or "") == _fold(town)
+    near = centre is not None and _km(hit, centre) <= NEAR_KM
+    return hit if same_town or near else None
+
+
+def lookup_addresses(pairs: list[tuple[str, str]], cache: dict, budget: int = 400,
+                     today: Optional[date] = None, deadline: Optional[float] = None,
+                     clock=time.monotonic) -> dict:
+    """Place every (street address, town) the cache does not know yet.
+
+    For the venues whose name the map has never heard of: "La Zonmé" is not in
+    OpenStreetMap, "7 bis rue des Combattants en Afrique du Nord" is a real
+    door. Misses are remembered and asked again after RETRY_DAYS, as for names,
+    and `deadline` works as in lookup_missing."""
+    today = today or date.today()
+    todo = []
+    for address, town in dict.fromkeys(pairs):
+        if not address or not town or town.lower() == "online":
+            continue
+        k = address_key(address, town)
+        hit = cache.get(k)
+        if hit and (hit.get("lat") is not None or
+                    hit.get("missed_on", "") > (today - timedelta(days=RETRY_DAYS)).isoformat()):
+            continue
+        todo.append((k, address, town))
+    if not todo:
+        return cache
+    log.info("geocode: %d street address(es) to look up", len(todo))
+    try:
+        with httpx.Client(headers={"User-Agent": UA}, timeout=20.0) as client:
+            for i, (k, address, town) in enumerate(todo[:budget]):
+                if deadline is not None and clock() >= deadline:
+                    log.info("geocode: out of time, %d address(es) left for another night", len(todo) - i)
+                    break
+                c = cache.get(_key("", town)) or {}
+                centre = (c["lat"], c["lon"]) if c.get("lat") is not None else None
+                hit = None
+                try:
+                    hit = _ask_address(client, address, town, centre)
+                except Exception as e:                      # one bad answer, carry on
+                    log.warning("geocode: %s — %s", address[:40], e)
+                cache[k] = ({"lat": round(hit[0], 6), "lon": round(hit[1], 6), "venue": address,
+                             "town": town, "found_on": today.isoformat()} if hit else
+                            {"lat": None, "venue": address, "town": town,
+                             "missed_on": today.isoformat()})
+                time.sleep(PAUSE if _fold(town) == "monaco" else BAN_PAUSE)
+    except Exception as e:
+        log.warning("geocode: addresses stopped early (%s)", e)
+    return cache
+
+
 def lookup_missing(pairs: list[tuple[str, str]], cache: dict,
                    budget: int = 500, today: Optional[date] = None,
                    deadline: Optional[float] = None, clock=time.monotonic) -> dict:
@@ -240,10 +361,16 @@ def lookup_towns(towns: list[str], cache: dict, today: Optional[date] = None,
     return cache
 
 
-def point_for(venue: Optional[str], town: Optional[str], cache: dict) -> Optional[dict]:
-    """{"lat","lon"} for an event, or None. Exact venue first, then the town."""
+def point_for(venue: Optional[str], town: Optional[str], cache: dict,
+              address: Optional[str] = None) -> Optional[dict]:
+    """{"lat","lon"} for an event, or None. The venue by name first, then its
+    street address, then the town (marked approximate)."""
     if venue and town:
         hit = cache.get(_key(venue, town))
+        if hit and hit.get("lat") is not None:
+            return {"lat": hit["lat"], "lon": hit["lon"]}
+    if address and town:
+        hit = cache.get(address_key(address, town))
         if hit and hit.get("lat") is not None:
             return {"lat": hit["lat"], "lon": hit["lon"]}
     if town:

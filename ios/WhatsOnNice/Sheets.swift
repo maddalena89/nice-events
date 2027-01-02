@@ -87,8 +87,10 @@ struct FilterSheet: View {
                     .tint(Theme.accent)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        Kicker(text: "Pick dates")
-                        MultiDatePicker("Days", selection: pickedDays, in: Day.calendar.startOfDay(for: Date())...)
+                        Kicker(text: "From a date")
+                        DatePicker("From", selection: fromDay, in: Day.calendar.startOfDay(for: Date())..., displayedComponents: .date)
+                            .datePickerStyle(.graphical)
+                            .tint(Theme.accent)
                             .environment(\.calendar, Day.calendar)
                             .environment(\.timeZone, Day.zone)
                     }
@@ -107,13 +109,14 @@ struct FilterSheet: View {
         }
     }
 
-    private var pickedDays: Binding<Set<DateComponents>> {
+    /// One day on the calendar, and the list starts there: what is on that
+    /// day and everything after it. Today is simply "Any date".
+    private var fromDay: Binding<Date> {
         Binding {
-            Set(store.dateFilters.days.compactMap(Day.date).map {
-                Day.calendar.dateComponents([.calendar, .era, .year, .month, .day], from: $0)
-            })
+            store.dateFilters.from.flatMap(Day.date) ?? Day.calendar.startOfDay(for: Date())
         } set: { picked in
-            store.dateFilters.days = picked.compactMap { Day.calendar.date(from: $0) }.map(Day.string)
+            let day = Day.string(picked)
+            store.dateFilters = [day <= Day.today ? .any : .from(day)]
         }
     }
 
@@ -134,26 +137,3 @@ struct FilterSheet: View {
     }
 }
 
-/// Exhibitions and other long runs. Always opens collapsed on the site; here
-/// it's a sheet you open on purpose, which amounts to the same thing.
-struct RunningNowSheet: View {
-    @Environment(EventStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(store.runningNow) { e in
-                        NavigationLink(value: e) { EventRow(event: e) }.buttonStyle(.plain)
-                    }
-                }
-            }
-            .background(Theme.paper)
-            .navigationTitle("Running now")
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: Event.self) { EventPages($0, in: store.runningNow) }
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() }.bold() } }
-        }
-    }
-}

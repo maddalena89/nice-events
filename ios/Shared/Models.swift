@@ -35,8 +35,13 @@ struct Event: Codable, Identifiable, Hashable {
     /// The street, which venues.py lifts out of the venue name so a phone row
     /// does not wrap. Without this the app shows less than the site does.
     var address: String?
+    /// 1 when `note` is not the whole description: the text is in
+    /// descriptions.json and d/<shard>.json, and Descriptions loads it.
+    var more: Int?
 
     var id: String { fingerprint }
+
+    var hasMore: Bool { (more ?? 0) > 0 }
 
     var lastDay: String { end ?? dates?.last ?? start }
 
@@ -223,6 +228,9 @@ enum Day {
     private static let long = formatter("EEEE d MMMM")
     private static let dayMonth = formatter("d MMM")
     private static let weekdayOnly = formatter("EEE")
+    private static let hourMinute = formatter("HH:mm")
+    /// The time in Nice now, "19:45", to compare with an event's.
+    static func clock(_ d: Date = Date()) -> String { hourMinute.string(from: d) }
 
     /// "Today", "Tomorrow", or "Sat 14 Nov".
     static func label(_ s: String, long useLong: Bool = false) -> String {

@@ -231,6 +231,11 @@ def cmd_scrape(args) -> int:
                 before = dict(cache)
                 cache = geocode.lookup_towns(towns, cache, deadline=deadline)
                 cache = geocode.lookup_missing(pairs, cache, budget=120, deadline=deadline)
+                # The venues still without a point, by their street: the name
+                # is not on the map, the door usually is.
+                from . import site
+                streets = site.wanted_addresses(conn, cache)
+                cache = geocode.lookup_addresses(streets, cache, deadline=deadline)
                 asked = [k for k, v in cache.items() if before.get(k) is not v]
                 if asked:
                     geocode.save(cache, conn)

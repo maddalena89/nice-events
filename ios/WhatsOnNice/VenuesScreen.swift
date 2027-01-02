@@ -24,11 +24,9 @@ struct VenuesScreen: View {
                 }
             }
             .background(Theme.paper)
-            .navigationTitle("Venues")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Venue.self) { VenueDetail(venue: $0) }
             .navigationDestination(for: Event.self) { EventPages($0, in: store.programme(of: $0)) }
-            .searchable(text: $store.venueQuery, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search venues")
-            .autocorrectionDisabled()
             .sheet(isPresented: $showTowns) { TownSheet() }
         }
         .onChange(of: store.openVenue) { _, id in
@@ -44,7 +42,30 @@ struct VenuesScreen: View {
     /// two sorts. The Towns button greys out while searching, because search
     /// deliberately reaches past the chosen towns.
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        @Bindable var store = store
+        return VStack(alignment: .leading, spacing: 10) {
+            PlacesHeader().padding(.top, 6)
+            // The list's own search box, like the front page's: the system one
+            // lives in a navigation bar, and this page shares its top with the map.
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.muted)
+                TextField("Search venues", text: $store.venueQuery,
+                          prompt: Text("Search venues").foregroundStyle(Theme.muted))
+                    .font(Theme.font(17))
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                if store.isSearchingVenues {
+                    Button { store.venueQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .foregroundStyle(Theme.muted)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 48)
+            .background(Theme.field)
+            .overlay(Rectangle().stroke(Theme.fieldLine, lineWidth: 1))
             let row = typeSize > .xLarge ? AnyLayout(FlowRow(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
             row {
                 Button { showTowns = true } label: {

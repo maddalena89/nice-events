@@ -5,7 +5,6 @@ struct FeedScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showTowns = false
     @State private var showFilters = false
-    @State private var showRunning = false
     @State private var mastWidth: CGFloat = 370
 
     var body: some View {
@@ -24,7 +23,6 @@ struct FeedScreen: View {
                 .onChange(of: store.closeSheets) {
                     showTowns = false
                     showFilters = false
-                    showRunning = false
                     reader.scrollTo("top", anchor: .top)
                 }
             }
@@ -40,7 +38,6 @@ struct FeedScreen: View {
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showTowns) { TownSheet() }
             .sheet(isPresented: $showFilters) { FilterSheet() }
-            .sheet(isPresented: $showRunning) { RunningNowSheet() }
         }
     }
 
@@ -118,9 +115,9 @@ struct FeedScreen: View {
                     Text(store.activeFilterCount > 0 ? "Filters · \(store.activeFilterCount)" : "Filters")
                 }
                 if typeSize <= .xLarge { Spacer(minLength: 0) }
-                let running = store.runningNow.count
-                if running > 0 {
-                    Button { showRunning = true } label: { Text("Running now \(running)") }
+                let running = store.ongoingCount
+                if running > 0, !store.isSearching {
+                    Button { store.tab = .ongoing } label: { Text("Ongoing \(running)") }
                 }
             }
             .buttonStyle(BoxButtonStyle())
@@ -159,6 +156,16 @@ struct FeedScreen: View {
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            if let from = store.dateFilters.from {
+                Button { withAnimation(.snappy(duration: 0.28)) { store.dateFilters.toggle(.from(from)) } } label: {
+                    Label("From \(Day.label(from, long: true))", systemImage: "xmark.circle.fill")
+                        .font(Theme.font(14, .bold, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.accentText)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Goes back to the next 30 days")
+            }
             let days = store.dateFilters.days
             if !days.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -195,14 +202,10 @@ struct FeedScreen: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 60)
-        } else if sections.isEmpty, !store.isSearching, !store.runningNow.isEmpty {
+        } else if sections.isEmpty, !store.runningNow.isEmpty {
             // Nothing on a single day, but exhibitions and other long runs are:
             // show those here instead of an empty page (Menton, mid-November).
-            let running = store.runningNow
-            DayHeader(day: "", count: running.count, title: "Running now")
-            ForEach(running) { e in
-                NavigationLink(value: e) { EventRow(event: e) }.buttonStyle(.plain)
-            }
+            runs(store.runningNow)
         } else if sections.isEmpty {
             EmptyNote(text: store.isSearching
                       ? "Nothing matches “\(store.query)”."
@@ -222,6 +225,8 @@ struct FeedScreen: View {
                     DayHeader(day: section.day, count: section.events.count)
                 }
             }
+            // A search reaches the runs too, wherever they are in their dates.
+            if store.isSearching, !store.runningNow.isEmpty { runs(store.runningNow) }
             Text("Updated \(store.generated.map { $0.formatted(.relative(presentation: .named)) } ?? "recently") · whatsonnice.com")
                 .font(Theme.font(12, relativeTo: .caption))
                 .foregroundStyle(Theme.muted)
@@ -297,29 +302,49 @@ struct DayHeader: View {
     var title: String? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
+            // The day is what the list is read by, so it is the biggest thing
+            // between the title and the events: a heading, not a label.
             Text((title ?? Day.label(day, long: true)).uppercased())
-                .font(Theme.font(13, .bold, relativeTo: .footnote))
-                .tracking(0.6)
+                .font(.custom("HelveticaNeue-Bold", size: 22, relativeTo: .title2))
+                .tracking(-0.3)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             // The day's forecast mark, as on the site (without the year).
             if title == nil, let w = store.weather[day] {
                 Image(systemName: Weather.symbol(w))
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 18, weight: .medium))
                     .accessibilityLabel(Weather.label(w))
             }
             if title == nil, day == Day.today || day == Day.offset(1) {
                 Text(Day.weekdayDate(day))
-                    .font(Theme.font(13, relativeTo: .footnote))
+                    .font(Theme.font(15, relativeTo: .subheadline))
                     .foregroundStyle(Theme.muted)
+                    .lineLimit(1)
             }
             Spacer()
-            Text("\(count)").font(Theme.font(13, relativeTo: .footnote)).foregroundStyle(Theme.muted)
+            Text("\(count)").font(Theme.font(15, relativeTo: .subheadline)).foregroundStyle(Theme.muted)
         }
         .foregroundStyle(Theme.ink)
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 16)
+        .padding(.bottom, 8)
         .background(Theme.paper)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.ink).frame(height: 1.5) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.ink).frame(height: 2) }
         .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension FeedScreen {
+    /// Long runs, as one group under the days.
+    @ViewBuilder func runs(_ running: [Event]) -> some View {
+        Section {
+            ForEach(running) { e in
+                NavigationLink(value: e) { EventRow(event: e, day: Day.today, when: Day.shortDate(e.lastDay)) }
+                    .buttonStyle(.plain)
+            }
+        } header: {
+            DayHeader(day: "", count: running.count, title: "Ongoing")
+        }
     }
 }
 
@@ -346,6 +371,7 @@ struct EventRow: View {
     private var spoken: String {
         [event.title, whenText,
          showVenue ? [event.venue, event.town].compactMap { $0 }.joined(separator: ", ") : nil,
+         runTag?.text,
          event.tags.map(Category.name(for:)).joined(separator: ", "),
          event.free == true ? "Free" : nil,
          event.lastDay != event.start ? Day.line(for: event) : nil,
@@ -354,6 +380,15 @@ struct EventRow: View {
     }
 
     private var time: String? { day.map { store.time(of: event, on: $0) } ?? event.time }
+
+    /// A run on the list says which end of it this is: the day it closes is
+    /// the one not to miss, so that one is red.
+    private var runTag: (text: String, color: Color)? {
+        guard event.isLongRun, let day else { return nil }
+        if day == event.lastDay { return ("Last day", Theme.alert) }
+        if day == event.start { return ("Opens", Theme.accentText) }
+        return nil
+    }
 
     var body: some View {
         // At the accessibility sizes the time sits above the title: beside it,
@@ -370,7 +405,7 @@ struct EventRow: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .foregroundStyle(time == nil && !showDate ? Theme.muted : Theme.ink)
-                .frame(width: big ? nil : showDate ? dateWidth : timeWidth, alignment: .leading)
+                .frame(width: big ? nil : showDate || when != nil ? dateWidth : timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 // No link here: the whole row opens the event page, and the
                 // organiser's page is one button further in.
@@ -385,6 +420,7 @@ struct EventRow: View {
                         .lineLimit(big ? nil : 2)
                 }
                 FlowRow(spacing: 8) {
+                    if let runTag { Kicker(text: runTag.text, color: runTag.color) }
                     // Every category the event is filed under (primary first), so a
                     // dance class listed under Workshops says why it is there.
                     Kicker(text: event.tags.map(Category.name(for:)).joined(separator: " · "))

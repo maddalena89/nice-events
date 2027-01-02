@@ -13,6 +13,8 @@ enum Theme {
     static let rule = dynamic(light: 0xD8D4CB, dark: 0x2E2D2A)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x1A1A18)
     static let fieldLine = dynamic(light: 0xDCD8CF, dark: 0x3A3935)
+    /// The one red: a last day.
+    static let alert = dynamic(light: 0xC8201A, dark: 0xFF6B5E)
     static let hover = dynamic(light: 0xE8E5DE, dark: 0x1E1D1B)
 
     private static func dynamic(light: UInt32, dark: UInt32) -> Color {

@@ -938,7 +938,16 @@ def says_more(full: str, line: str) -> bool:
     """True when the long text is worth opening: it holds something the line
     under the title does not already say."""
     a, b = _key(full), _key(line.rstrip("…"))
-    return bool(a) and len(a) > len(b) + 12 and a != b
+    if not a or a == b:
+        return False
+    if len(a) > len(b) + 12:
+        return True
+    # A line that was cut always has its whole text behind it, however little
+    # was left out. The old rule wanted a dozen characters more: a text of 156
+    # was cut to 150 with "…" and its last words ("- félix.", "scène.") were
+    # thrown away, so no page and no app could ever show them. The source's
+    # own ellipsis is not a cut: then the text ends the way the line does.
+    return line.rstrip().endswith("…") and not full.rstrip().endswith(("…", "..."))
 
 
 def join(note: str, full: str) -> str:

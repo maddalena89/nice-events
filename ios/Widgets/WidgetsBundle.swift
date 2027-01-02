@@ -9,6 +9,7 @@ struct WhatsOnWidgets: WidgetBundle {
         TodayWidget()
         WeekendWidget()
         CategoryWidget()
+        MapWidget()
     }
 }
 

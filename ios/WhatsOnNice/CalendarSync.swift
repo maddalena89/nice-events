@@ -25,7 +25,10 @@ enum CalendarSync {
         guard isOn else { return false }
         if ids[e.fingerprint] != nil { return true }
         guard (try? await store.requestFullAccessToEvents()) == true else { return false }
-        let ek = makeEvent(e, in: store)
+        // The calendar entry carries the whole description, not the list's line.
+        let text = await Descriptions.shared.text(for: e)
+        if ids[e.fingerprint] != nil { return true }    // saved twice while that was on its way
+        let ek = makeEvent(e, in: store, text: text)
         ek.calendar = store.defaultCalendarForNewEvents
         // Same timing as the app's own reminders: 2 h before, or 9:00 on the
         // day for all-day events (an all-day alarm counts from midnight).
@@ -47,12 +50,13 @@ enum CalendarSync {
 
     static func isInCalendar(_ e: Event) -> Bool { ids[e.fingerprint] != nil }
 
-    static func makeEvent(_ event: Event, in store: EKEventStore) -> EKEvent {
+    /// `text`: the whole description when it is at hand, in place of the list's line.
+    static func makeEvent(_ event: Event, in store: EKEventStore, text: String? = nil) -> EKEvent {
         let ek = EKEvent(eventStore: store)
         ek.title = event.title
         ek.location = [event.venue, event.town].compactMap { $0 }.joined(separator: ", ")
         ek.url = event.sourceURL ?? event.siteURL
-        ek.notes = [event.note, event.siteURL.absoluteString].compactMap { $0 }.joined(separator: "\n\n")
+        ek.notes = [text ?? event.note, event.siteURL.absoluteString].compactMap { $0 }.joined(separator: "\n\n")
         ek.timeZone = Day.zone
         if let next = event.dates?.first(where: { $0 >= Day.today }), let day = Day.date(next) {
             // A stage run with set dates: the next performance, not the run.

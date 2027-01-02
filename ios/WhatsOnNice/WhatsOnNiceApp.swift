@@ -119,12 +119,12 @@ struct RootView: View {
             FeedScreen()
                 .tabItem { Label("What's on", systemImage: "list.bullet") }
                 .tag(EventStore.Tab.feed)
-            MapScreen()
-                .tabItem { Label("Map", systemImage: "map") }
+            PlacesScreen()
+                .tabItem { Label("Places", systemImage: "map") }
                 .tag(EventStore.Tab.map)
-            VenuesScreen()
-                .tabItem { Label("Venues", systemImage: "building.columns") }
-                .tag(EventStore.Tab.venues)
+            OngoingScreen()
+                .tabItem { Label("Ongoing", systemImage: "hourglass") }
+                .tag(EventStore.Tab.ongoing)
             SavedScreen()
                 .tabItem { Label("Saved", systemImage: "heart") }
                 .tag(EventStore.Tab.saved)
@@ -168,14 +168,17 @@ enum ScreenshotMode {
             store.dateFilters = [.weekend]
         case "map": store.tab = .map
         case "today": store.dateFilters = [.today]
-        case "maptoday": store.dateFilters = [.today]; store.tab = .map
-        case "mapempty": store.dateFilters = [.today]; store.categories = ["business"]; store.tab = .map
+        case "maptoday": store.tab = .map
+        case "map30": store.mapDates = [.next30]; store.tab = .map
+        case "mapempty": store.categories = ["business"]; store.tab = .map
+        case "ongoing": store.tab = .ongoing
+        case let s where s.hasPrefix("from:"): store.dateFilters = [.from(Day.offset(Int(s.dropFirst(5)) ?? 3))]
         case "several":
             store.dateFilters = [.today, .weekend]
             store.dateFilters.days = [Day.offset(6), Day.offset(8)]
             store.categories = ["concert", "danse", "scene"]
         case "saved": store.tab = .saved
-        case "venues": store.tab = .venues
+        case "venues": store.placesMode = .list; store.tab = .map
         case "more": store.tab = .more
         case "add": store.tab = .more; store.showAdd = true
         case "weekend": store.dateFilters = [.weekend]

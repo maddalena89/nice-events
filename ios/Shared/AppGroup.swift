@@ -14,7 +14,7 @@ enum AppGroup {
 
 /// Where a tap on a widget goes.
 enum WidgetLink: Equatable {
-    case event(String), category(String), today, tomorrow, weekend, saved
+    case event(String), category(String), today, tomorrow, weekend, saved, map
 
     var url: URL {
         var c = URLComponents()
@@ -26,6 +26,7 @@ enum WidgetLink: Equatable {
         case .tomorrow: c.host = "tomorrow"
         case .weekend: c.host = "weekend"
         case .saved: c.host = "saved"
+        case .map: c.host = "map"
         }
         return c.url!
     }
@@ -40,6 +41,7 @@ enum WidgetLink: Equatable {
         case ("tomorrow", _): self = .tomorrow
         case ("weekend", _): self = .weekend
         case ("saved", _): self = .saved
+        case ("map", _): self = .map
         default: return nil
         }
     }

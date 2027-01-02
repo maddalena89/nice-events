@@ -58,6 +58,32 @@ struct EventDetail: View {
     @Environment(\.openURL) private var openURL
     let event: Event
     @State private var addingToCalendar = false
+    /// The whole description, once Descriptions has it. The line from the
+    /// list shows until then, and stays when there is nothing more.
+    @State private var full: String?
+
+    /// The organiser's words, whole: never the list's line alone when the
+    /// event has more to say. Every event page goes through here.
+    @ViewBuilder private var description: some View {
+        let note = Descriptions.split(event.note ?? "")
+        let paragraphs = Descriptions.paragraphs(full ?? note.text)
+        if !paragraphs.isEmpty || note.again != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
+                    Text(p)
+                        .font(Theme.font(17))
+                        .foregroundStyle(Theme.softInk)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let again = note.again {
+                    Text(again)
+                        .font(Theme.font(15, relativeTo: .subheadline))
+                        .foregroundStyle(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -96,12 +122,7 @@ struct EventDetail: View {
 
                 actions
 
-                if let note = event.note, !note.isEmpty {
-                    Text(note)
-                        .font(Theme.font(17))
-                        .foregroundStyle(Theme.softInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                description
 
                 if event.hasPlace, let lat = event.lat, let lon = event.lon { miniMap(lat, lon) }
 
@@ -124,8 +145,9 @@ struct EventDetail: View {
             .padding(16)
         }
         .background(Theme.paper)
+        .task(id: event.id) { full = await Descriptions.shared.text(for: event) }
         .sheet(isPresented: $addingToCalendar) {
-            CalendarEditor(event: event).ignoresSafeArea()
+            CalendarEditor(event: event, text: full).ignoresSafeArea()
         }
     }
 
@@ -228,13 +250,15 @@ struct EventDetail: View {
 /// needs no calendar permission at all: the user sees and confirms everything.
 struct CalendarEditor: UIViewControllerRepresentable {
     let event: Event
+    /// The whole description, when the page has it.
+    var text: String? = nil
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
 
     func makeUIViewController(context: Context) -> EKEventEditViewController {
         let ekStore = EKEventStore()
-        let ek = CalendarSync.makeEvent(event, in: ekStore)
+        let ek = CalendarSync.makeEvent(event, in: ekStore, text: text)
         let vc = EKEventEditViewController()
         vc.eventStore = ekStore
         vc.event = ek

@@ -48,7 +48,7 @@ struct MapScreen: View {
 
     private var spots: [MapSpot] {
         // Dated events first: their time says more than "still running".
-        let events = (store.sections.flatMap(\.events) + store.runningNow).filter(\.hasPlace)
+        let events = store.mapEvents
         var pins: [(events: [Event], places: [MKMapPoint])] = []
         var pinAt: [String: Int] = [:]
         for e in events {
@@ -91,12 +91,38 @@ struct MapScreen: View {
         }
     }
 
+    /// The map opens with a pin already lit, so its small card is there to be
+    /// seen and swiped: an unlit map does not say that pins open anything.
+    /// The next thing on within view, else the first pin there is.
+    private func start() {
+        let spots = spots
+        guard !spots.isEmpty else { return }
+        let now = Day.clock()
+        let seen = region ?? MKCoordinateRegion(center: .init(latitude: 43.7009, longitude: 7.2683),
+                                                latitudinalMeters: 6000, longitudinalMeters: 6000)
+        func inView(_ s: MapSpot) -> Bool {
+            abs(s.coordinate.latitude - seen.center.latitude) < seen.span.latitudeDelta * 0.3
+                && abs(s.coordinate.longitude - seen.center.longitude) < seen.span.longitudeDelta * 0.4
+        }
+        func upcoming(_ s: MapSpot) -> Bool {
+            store.time(of: s.first, on: store.day(of: s.first, in: store.mapDates)).map { $0 >= now } ?? false
+        }
+        let spot = spots.first { inView($0) && upcoming($0) } ?? spots.first(where: inView) ?? spots[0]
+        // The card first, so lighting the pin is not read as a tap on it
+        // (a tap zooms into a pin that holds several places).
+        card = spot.first.id
+        selected = spot.id
+        if !inView(spot) {
+            position = .region(MKCoordinateRegion(center: spot.coordinate, span: seen.span))
+        }
+    }
+
     /// The time if it's the day you're looking at, otherwise the date.
     private func tag(for e: Event) -> String? {
         // A long run with no known show days: any date here would be a guess.
         if e.showDaysUnknown { return nil }
-        let day = store.day(of: e)
-        if store.isOneDay || day == Day.today {
+        let day = store.day(of: e, in: store.mapDates)
+        if store.isOneDay(store.mapDates) || day == Day.today {
             return store.time(of: e, on: day)
         }
         return Day.shortDate(day)
@@ -143,11 +169,13 @@ struct MapScreen: View {
                 Text("Turn it on in Settings to see what's on near you.")
             }
             .safeAreaInset(edge: .top) {
+              VStack(spacing: 0) {
+                PlacesHeader().padding(.horizontal, 12).padding(.top, 6)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(DateFilter.chips, id: \.self) { chip in
-                            let on = store.dateFilters.contains(chip)
-                            Button(chip.title) { store.dateFilters.toggle(chip) }
+                            let on = store.mapDates.contains(chip)
+                            Button(chip.title) { store.mapDates.toggle(chip) }
                                 .font(Theme.font(14, .bold, relativeTo: .subheadline))
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 44)
@@ -165,7 +193,8 @@ struct MapScreen: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 }
-                .background(.thinMaterial)
+              }
+              .background(.thinMaterial)
             }
             .onChange(of: store.closeSheets) { opened = nil }
             .onChange(of: selected) { _, id in
@@ -189,9 +218,15 @@ struct MapScreen: View {
                 if let card, let spot = self.spots.first(where: { $0.events.contains { $0.id == card } }) { selected = spot.id }
             }
             // Other dates or towns: that event may not be on the map any more.
+            // The map is never left without a card: another pin takes over.
             .onChange(of: count) {
-                if let card, !self.spots.contains(where: { $0.events.contains { $0.id == card } }) { selected = nil }
+                if let card, !self.spots.contains(where: { $0.events.contains { $0.id == card } }) {
+                    selected = nil
+                    self.card = nil
+                }
+                if card == nil { start() }
             }
+            .onAppear { if card == nil { start() } }
             .onChange(of: store.closeSheets) { selected = nil; path = [] }
             .overlay(alignment: .bottom) {
                 if count == 0, !store.events.isEmpty { emptyNote }
@@ -227,14 +262,15 @@ struct MapScreen: View {
 
     /// An empty map should say why.
     private var emptyNote: some View {
-        let listed = store.visibleCount + store.runningNow.count
+        let listed = store.sections(for: store.mapDates).reduce(0) { $0 + $1.events.count }
+            + store.running(for: store.mapDates).count
         return VStack(alignment: .leading, spacing: 10) {
             Text(listed > 0
                  ? "The list has \(listed == 1 ? "1 event" : "\(listed) events"), but no place we can put on the map."
                  : "Nothing on the map for these filters. Try another day or more towns.")
                 .font(Theme.font(16))
                 .foregroundStyle(Theme.ink)
-            Button("Reset filters") { store.resetFilters() }.buttonStyle(BoxButtonStyle())
+            Button("Reset filters") { store.resetFilters(); store.mapDates = [.next30] }.buttonStyle(BoxButtonStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -355,7 +391,7 @@ private struct MapCard: View {
     let open: () -> Void
 
     private var when: String {
-        let day = store.day(of: event)
+        let day = store.day(of: event, in: store.mapDates)
         if event.showDaysUnknown, event.start <= Day.today { return Day.line(for: event) }
         return [Day.label(day), store.time(of: event, on: day)].compactMap { $0 }.joined(separator: " · ")
     }
@@ -422,9 +458,9 @@ struct SpotList: View {
 
     /// One day chosen: the time. Several: the next day it is on.
     private func when(_ e: Event) -> String {
-        let day = store.day(of: e)
+        let day = store.day(of: e, in: store.mapDates)
         if e.showDaysUnknown, e.start < day || e.start <= Day.today { return "Running" }
-        if store.isOneDay, let t = store.time(of: e, on: day) { return t }
+        if store.isOneDay(store.mapDates), let t = store.time(of: e, on: day) { return t }
         return Day.label(day)
     }
 
